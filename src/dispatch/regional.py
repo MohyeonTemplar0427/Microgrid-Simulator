@@ -39,6 +39,9 @@ def optimize_cycle(inputs,utility,account,battery=None,*,state=None,wear=0.,incl
     equipment=equipment or {"pv":bool(pv.max()>0),"battery":b is not None,
                             "pv_ac_kw":float(pv.max()),"battery_kw":b.max_discharge_kw if b else 0.}
     module=adapter(utility)
+    if hasattr(module, "validate_dispatch_inputs"):
+        equipment = {**equipment, "pv": bool(equipment.get("pv") or pv.any()), "battery": b is not None}
+        module.validate_dispatch_inputs(account, load, export_enabled=export_enabled, grid_charging=grid_charging)
     module.validate_account(account,index,equipment=equipment)
     if hasattr(module,"validate_state"):
         module.validate_state(account,index,state=state,equipment=equipment)

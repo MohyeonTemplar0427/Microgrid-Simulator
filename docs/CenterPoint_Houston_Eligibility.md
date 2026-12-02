@@ -1,0 +1,30 @@
+# CenterPoint Houston delivery-class eligibility
+
+## Secondary Service ≤10 kVA
+
+CenterPoint schedule 6.1.1.1.2, sheet 6.2, applies to nonresidential secondary service. The metered account has one delivery point and one meter for the customer's own use. The standard service is single-phase, 60 Hz. Three-phase facilities, unmetered arrangements, nonstandard meters, shared or resale service, municipal accounts eligible for a franchise credit and special facilities have separate provisions. The initial study covers ordinary private metered accounts. [CenterPoint's September 2025 tariff, sheet 6.2](https://assets.centerpointenergy.com/api/public/content/tariff-for-retail-delivery-service-9-17-2025.pdf?v=357e8a9c)
+
+Sheet 6.2 tests the highest **15-minute apparent demand** in the billing month. It must be at most **10 kVA**, and every one of the preceding eleven monthly peaks must also be at most 10 kVA. Exactly 10 qualifies on this test. One reading over the threshold places the customer on the greater-than-10-kVA schedule for at least twelve months. Record CenterPoint's actual class assignment along with the metering evidence, including any continuing higher-class assignment. The same peak and reassignment language appears in the September 2024 carry-in tariff and the September 2026 edition. The private `.cache/centerpoint_tx/independent/eligibility-revisions.json` records the source and digest of each of seventeen tariff editions checked. [September 2024 carry-in tariff](https://assets.centerpointenergy.com/api/public/content/tariff-for-retail-delivery-service-9-8-24.pdf?v=ad5ba825) · [September 2026 tariff, sheet 6.2](https://assets.centerpointenergy.com/api/public/content/tariff-for-retail-delivery-service-9-30-2026.pdf)
+
+Active power alone cannot establish this class. A 9.5 kW interval at true power factor 0.90 draws about 10.56 kVA. A study using historical meter evidence needs the kVA peak for each applicable cycle and the preceding eleven months. A synthetic load and the power factor used by the representative OpenDSS circuit do not establish customer eligibility. The supplier's small-business contract can have additional requirements.
+
+## Residential Service
+
+CenterPoint schedule 6.1.1.1.1, sheet 6.1, applies to residential use through one meter at one delivery point. The study models an ordinary, separately metered private dwelling. Where a building has more than four dwellings on one meter, the tariff directs billing to the applicable nonresidential schedule. If CenterPoint determines that a significant portion is used for nonresidential purposes, it can reclassify the account. Separately metered residential service can retain its residential classification. [CenterPoint tariff, sheet 6.1](https://assets.centerpointenergy.com/api/public/content/tariff-for-retail-delivery-service-9-30-2026.pdf)
+
+## Independent delivery comparisons
+
+TXU publishes dated transmission and distribution pass-through charges by territory. The figures below are for the CenterPoint column, before retailer charges and taxes. The small-commercial sheet uses a generic heading in kW across Texas distributors. CenterPoint's filed kVA rule above governs Houston account eligibility.
+
+| TXU posting | Meter class | Customer and meter, $/month | Delivery, $/kWh | TXU detail |
+| --- | --- | ---: | ---: | --- |
+| June 29, 2025 | Residential | 4.90 | 0.042392 | [June residential](https://www.txu.com/-/media/Project/VistraApps/DT/Files/Content-Pages/Help-Center/20250629_-_TDU_Charges_Web_Update_RES_WEB_JUN29_2025_ENG_DETAIL.pdf) |
+| June 29, 2025 | Small commercial | 4.96 | 0.035603 | [June commercial](https://www.txu.com/-/media/Project/VistraApps/DT/Files/Content-Pages/Help-Center/20250629_-_TDU_Charges_Web_Update_COMMERCIAL_LT10KW_ENG_DETAIL.pdf) |
+| April 30, 2026 | Residential | 4.90 | 0.049993 | [April residential](https://www.txu.com/-/media/Project/VistraApps/DT/Files/Content-Pages/Help-Center/20260430_-_TDU_Charges_Web_Update_RES_WEB_APR30_2026_ENG_DETAIL.pdf) |
+| April 30, 2026 | Small commercial | 4.96 | 0.038982 | [April commercial](https://www.txu.com/-/media/Project/VistraApps/DT/Files/Content-Pages/Help-Center/20260430_-_TDU_Charges_Web_Update_COMMERCIAL_LT10KW_ENG_DETAIL.pdf) |
+
+For example, the June 2025 figures imply $47.292 for 1,000 residential kWh and $58.3645 for 1,500 small-commercial kWh before item rounding. The corresponding April 2026 figures give $54.893 and $63.433. The simulator rounds its individual billing components. The retailer's posting date alone does not establish a delivery rate's effective date or allocate an actual meter cycle.
+
+Two differences illustrate why the filed columns and riders matter. For January 2025 the DCRF table lists separate April 2024 and September 2024 columns. The September column applies $0.003963/kWh residential and $0.003781/kWh small-secondary. The TXU January 30 residential table independently confirms the residential factor. [CenterPoint carry-in DCRF, sheet 6.14.10](https://assets.centerpointenergy.com/api/public/content/tariff-for-retail-delivery-service-9-8-24.pdf?v=ad5ba825) · [January 2025 TXU detail](https://www.txu.com/-/media/Project/VistraApps/DT/Files/Content-Pages/Help-Center/20250130_-_TDU_Charges_Web_Update_RES_WEB_JAN30_2025_ENG_DETAIL.pdf)
+
+The September 19, 2025 TXU tables show $0.059027/kWh residential and $0.037579/kWh small-secondary. They omit the separate rate reduction credit. For an eligible October 2025 read the filed credits reduce the two amounts by $0.000215/kWh and $0.000334/kWh, respectively, giving $0.058812/kWh and $0.037245/kWh. [CenterPoint rate reduction credit, sheet 6.14.9](https://assets.centerpointenergy.com/api/public/content/tariff-for-retail-delivery-service-9-17-2025.pdf?v=357e8a9c) · [TXU residential detail](https://www.txu.com/-/media/Project/VistraApps/DT/Files/Content-Pages/Help-Center/20250919_-_TDU_Charges_Web_Update_RES_WEB_SEP19_2025_ENG_DETAIL.pdf) · [TXU commercial detail](https://www.txu.com/-/media/Project/VistraApps/DT/Files/Content-Pages/Help-Center/20250919_-_TDU_Charges_Web_Update_COMMERCIAL_LT10KW_ENG_DETAIL.pdf)

@@ -5,8 +5,9 @@ from decimal import Decimal
 from functools import lru_cache
 
 import numpy as np
-import pandas as pd
 
+from .texas_retail import (calendar_cycle, coverage_windows as _coverage, fixed_term_end as _terms_end,
+                           has_reference as _reference, iso_date as _date)
 from .oncor_tx_commercial import COMMERCIAL_OFFERS, NEC_COMMERCIAL_RATES
 from .oncor_tx_delivery import delivery_rates
 from .oncor_tx_residential import NEC_RESIDENTIAL_RATES, RESIDENTIAL_OFFERS
@@ -46,21 +47,10 @@ def _plan(plan):
     raise ValueError("Choose a verified Oncor residential or small-commercial REP contract.")
 
 
-def _date(value, label):
-    try:
-        return date.fromisoformat(value)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"Supply a documented ISO date for {label}.") from exc
-
-
 def _schedule(plan):
     if plan in COMMERCIAL_OFFERS:
         return COMMERCIAL_OFFERS[plan]["schedule"]
     return "secondary_le_10_kw" if plan == "NEC-SMALL" else "residential"
-
-
-def _terms_end(start, offer):
-    return (pd.Timestamp(start) + pd.DateOffset(months=offer["term_months"])).date() - timedelta(days=1)
 
 
 def _assessment(plan):
@@ -104,16 +94,6 @@ def _months(plan):
             months.append((month, end))
         month = end + timedelta(days=1)
     return tuple(months)
-
-
-def _coverage(months):
-    windows = []
-    for start, end in months:
-        if windows and date.fromisoformat(windows[-1]["end"]) + timedelta(days=1) == start:
-            windows[-1]["end"] = end.isoformat()
-        else:
-            windows.append(dict(start=start.isoformat(), end=end.isoformat()))
-    return windows
 
 
 def account_fields(plan):
@@ -255,22 +235,8 @@ def _previous_month(first):
     return (first - timedelta(days=1)).replace(day=1).isoformat()
 
 
-def _reference(a, field):
-    v = a.get(field)
-    return isinstance(v, str) and 0 < len(v.strip()) <= 500
-
-
 def _cycle(a, index):
-    idx = pd.DatetimeIndex(index)
-    step = pd.Timedelta(minutes=15)
-    if (len(idx) < 2 or str(idx.tz) != TIMEZONE or idx.hasnans
-            or not np.all(idx[1:] - idx[:-1] == step) or idx[0] != idx[0].normalize()
-            or idx[0].day != 1 or idx[-1] + step != idx[0] + pd.offsets.MonthBegin()):
-        raise ValueError("Oncor requires one complete calendar month of consecutive America/Chicago 15-minute intervals.")
-    first, last = idx[0].date(), idx[-1].date()
-    if a.get("billing_month") != first.isoformat() or a.get("cycle_kind") != "regular":
-        raise ValueError("Oncor requires an ordinary full monthly meter cycle.")
-    bill = _date(a.get("bill_date"), "REP bill")
+    first, last, bill = calendar_cycle(a, index, "Oncor")
     offer, delivery = _rates(a["tariff"], first, last, bill)
     return first, last, offer, delivery
 

@@ -94,6 +94,8 @@ PJM_FOURTH5_CASES = (
     ("naperville_illinois", "residential", "FRS"), ("naperville_illinois", "commercial", "FGS"),
 )
 FOURTH5_UTILITIES = {row[0] for row in PJM_FOURTH5_CASES}
+TEXAS_UTILITIES = ("oncor_texas", "centerpoint_houston_texas", "aep_texas_central")
+CATALOG_SCENARIO_UTILITIES = FOURTH5_UTILITIES.union(TEXAS_UTILITIES)
 NEXT5_MONTHLY_DATES = {
     "potomac_edison_west_virginia": ("2025-11-01", "2025-11-30"),
     "wheeling_power_west_virginia": ("2025-11-01", "2025-11-30"),
@@ -122,6 +124,8 @@ PEPCO_CASES = (("pepco_maryland", "residential", "R"), ("pepco_maryland", "comme
 # Exact-year files keep current-year validation from reusing2025 weather.
 # Existing Minnesota cache windows and hashes remain unchanged.
 YEARLY_ERA5_WINDOWS = {
+    "aep_texas_central": ((2025, "2025-01-01", "2025-12-31"), (2026, "2026-01-01", "2026-10-31")),
+    "centerpoint_houston_texas": ((2025, "2025-01-01", "2025-12-31"), (2026, "2026-01-01", "2026-10-31")),
     "oncor_texas": ((2025, "2025-01-01", "2025-12-31"), (2026, "2026-01-01", "2026-10-31")),
     "ugi_electric_pennsylvania": ((2025, "2025-01-01", "2025-12-31"), (2026, "2026-01-01", "2026-10-31")),
     "kingsport_power_tennessee": ((2025, "2025-01-01", "2025-12-31"), (2026, "2026-01-01", "2026-10-31")),
@@ -166,9 +170,10 @@ YEARLY_ERA5_WINDOWS = {
 def selected_cases(utilities=None, plans=None, *, include_ciep=False, include_va_history=False):
     selected = [row for row in DEFAULT_CASES if not utilities or row[0] in utilities]
     if utilities:
-        if "oncor_texas" in utilities:
-            selected.extend(("oncor_texas", p["customer_class"], p["id"])
-                            for p in adapter("oncor_texas").catalog() if p["status"] == "supported")
+        for utility_id in TEXAS_UTILITIES:
+            if utility_id in utilities:
+                selected.extend((utility_id, p["customer_class"], p["id"])
+                                for p in adapter(utility_id).catalog() if p["status"] == "supported")
         selected.extend(row for row in PJM_FOURTH5_CASES if row[0] in utilities)
         selected.extend(row for row in FIRSTENERGY_CASES + PECO_CASES + DTE_CASES + CONSUMERS_CASES + AMEREN_CASES + AMEREN_MO_CASES + XCEL_MN_CASES + WE_ENERGIES_CASES + DUKE_IN_CASES + DUKE_OH_CASES + APCO_VA_CASES + IM_IN_CASES + PJM_BATCH5_CASES + PJM_NEXT5_CASES + PJM_THIRD5_CASES + ALLIANT_IA_CASES + PPL_AEP_CASES + BGE_CASES + PEPCO_CASES + DELMARVA_CASES + POTOMAC_EDISON_CASES + ATLANTIC_CITY_CASES + JCPL_CASES + ROCKLAND_CASES + MET_ED_CASES + PENELEC_CASES + PENN_POWER_CASES + DUQUESNE_CASES + ILLUMINATING_CASES + TOLEDO_CASES + AES_OHIO_CASES if row[0] in utilities)
     if include_va_history and (not utilities or "dominion_energy_virginia" in utilities):
@@ -273,11 +278,13 @@ def case_request(utility, kind, period="annual", *, plan=None, ciep_inputs=None,
     """Complete explicit hypothetical account, local dates and imported load."""
     custom=custom_bounds(period,start_date,end_date)
     r = defaults(utility, kind, plan)
-    if (utility in FOURTH5_UTILITIES or utility == "oncor_texas") and custom is None and period == "annual":
+    if utility in CATALOG_SCENARIO_UTILITIES and custom is None and period == "annual":
         selected_plan = next(p for p in adapter(utility).catalog() if p["id"] == r["account"]["tariff"])
         if any(not any(w["start"] <= day <= w["end"] for w in selected_plan["coverage"])
                for day in pd.date_range("2025-01-01", "2025-12-31").strftime("%Y-%m-%d")):
             raise ValueError("Full-year 2025 billing is unavailable for this plan. Select verified complete cycles.")
+    if utility == "aep_texas_central" and period == "annual" and kind == "commercial":
+        raise ValueError("Full-year 2025 commercial NEC bill-date coverage is unavailable. Select verified cycles.")
     if utility=="duke_energy_kentucky" and custom is None and period=="annual":
         raise ValueError("Duke Energy Kentucky full-year2025 coverage is unverified; select April–June2025 or2026 complete service cycles.")
     if utility in NEXT5_MONTHLY_DATES and utility!="northern_virginia_electric_cooperative" and custom is None and period=="annual":
@@ -317,7 +324,7 @@ def case_request(utility, kind, period="annual", *, plan=None, ciep_inputs=None,
         start, end = ("2025-01-01", "2025-12-31") if period == "annual" else ("2025-07-01", "2025-07-31")
     if utility in THIRD5_MONTHLY_DATES and custom is None and period=="monthly":
         start,end=THIRD5_MONTHLY_DATES[utility]
-    if (utility in FOURTH5_UTILITIES or utility == "oncor_texas") and custom is None and period == "monthly":
+    if utility in CATALOG_SCENARIO_UTILITIES and custom is None and period == "monthly":
         start, end = r["start_date"], r["end_date"]
     if utility in NEXT5_MONTHLY_DATES and custom is None and period=="monthly":
         start,end=NEXT5_MONTHLY_DATES[utility]
@@ -355,11 +362,20 @@ def case_request(utility, kind, period="annual", *, plan=None, ciep_inputs=None,
     name=(f"{utility} {r['account']['tariff']} {start}–{end} custom" if custom is not None else f"{utility} {kind} {start[:4]} {period} validation")
     r.update(name=name, start_date=start, end_date=end,
              billing_cycles=calendar_cycles(start, end))
+    if utility == "aep_texas_central" and period == "annual":
+        # All twelve ordinary cycle-31 AEP invoices are issued on the actual month end.
+        # The independent, hypothetical NEC retail billing schedule runs one day later.
+        for cycle in r["billing_cycles"]:
+            cycle["bill_date"] = (pd.Timestamp(cycle["end_date"]) + pd.Timedelta(days=1)).date().isoformat()
+            cycle["source"] = "Hypothetical AEP cycle 31 month-end read and delivery invoice; separate NEC retail bill the next calendar day."
     if utility=="duke_energy_indiana" and start=="2025-01-01" and end=="2025-12-31":
         r["billing_cycles"]=duke_2025_regular_cycles()
         r["name"] += " · hypothetical meter readings"
     account = r["account"]
-    if (utility in FOURTH5_UTILITIES or utility == "oncor_texas"):
+    if utility in ("centerpoint_houston_texas", "aep_texas_central"):
+        account.update(adapter(utility).hypothetical_defaults(account["tariff"], day=start, end_day=end))
+        account["bill_date"] = r["billing_cycles"][0]["bill_date"]
+    elif utility in FOURTH5_UTILITIES or utility == "oncor_texas":
         account.update(adapter(utility).hypothetical_defaults(account["tariff"], day=start))
     if utility in ("duke_energy_kentucky", "delaware_electric_cooperative", "potomac_edison_west_virginia", "wheeling_power_west_virginia", "kentucky_power_kentucky", "northern_virginia_electric_cooperative", "appalachian_power_west_virginia", "pepco_district_of_columbia", "delmarva_delaware", "mon_power_west_virginia", "indiana_michigan_power_michigan", "indiana_michigan_power_indiana", "appalachian_power_virginia","duke_energy_ohio","aes_ohio"):
         account.update(adapter(utility).hypothetical_defaults(account["tariff"],day=start[:7]+"-01"))
@@ -467,7 +483,7 @@ def case_request(utility, kind, period="annual", *, plan=None, ciep_inputs=None,
                 ("sc_history_through_month","sc_monthly_demands_kw","sc_review_source")})
     r["operating_contract"].update(interconnection_confirmed=True, grid_charging_confirmed=True,
         reference="Explicit hypothetical utility-approved non-export PV/storage account; no export compensation assumed")
-    if (utility in FOURTH5_UTILITIES or utility == "oncor_texas"):
+    if utility in CATALOG_SCENARIO_UTILITIES:
         r["operating_contract"].update(grid_charging_confirmed=False, renewable_only_charging=r["battery"] is not None,
             reference="Hypothetical utility approval for the exact equipment selected, with zero export.")
     if utility.startswith("firstenergy_") or utility in ("duke_energy_kentucky", "delaware_electric_cooperative", "potomac_edison_west_virginia", "wheeling_power_west_virginia", "kentucky_power_kentucky", "northern_virginia_electric_cooperative", "appalachian_power_west_virginia", "pepco_district_of_columbia", "delmarva_delaware", "mon_power_west_virginia", "indiana_michigan_power_michigan", "indiana_michigan_power_indiana", "appalachian_power_virginia","duke_energy_ohio","aes_ohio","duquesne_light_pennsylvania"):
@@ -570,7 +586,7 @@ def prepare_inputs(folder, *, env_file=None, utilities=None, include_va_history=
 
 def attach_weather(app, request, inputs):
     utility = request["site"]["utility"]
-    if utility == "oncor_texas" and request["solar"]["dc_capacity_kw"] == 0:
+    if utility in TEXAS_UTILITIES and request["solar"]["dc_capacity_kw"] == 0:
         prepare(request)
         return request  # A grid-only fixed contract consumes no weather file.
     source = private_path(inputs)/utility
@@ -623,6 +639,15 @@ def attach_weather(app, request, inputs):
 def checked_bill_scope(bill, utility, account, index, *, allow_va_history=False, allow_ohio_provisional=False,
                        allow_we_duke_provisional=False):
     """Allow exactly the documented historical VA tax gap, by explicit opt-in."""
+    if utility in ("centerpoint_houston_texas", "aep_texas_central"):
+        module = adapter(utility)
+        require(bill["is_complete_bill"] is False and bill["excluded_components"] == list(module.EXCLUSIONS)
+                and bill["next_state"] == {} and bill["rate_evidence_status"] == "verified"
+                and not bill["rate_assumptions"] and bill["rate_sources"]
+                and bill["metrics"]["retail_supplier"] == account["supply"]
+                and bill["metrics"]["bill_date"] == account["bill_date"],
+                "Texas retail contract, documented charges or subtotal scope differs")
+        return "verified_charges_subtotal", sorted(module.EXCLUSIONS)
     if utility == "oncor_texas":
         from src.billing.oncor_tx import EXCLUSIONS
         subtotal = account["tax_treatment"] == "pretax_subtotal"
@@ -987,7 +1012,7 @@ def check_assumption_download(row, model, assumption):
 
 
 def expected_scenarios(utility, plan_id):
-    if (utility in FOURTH5_UTILITIES or utility == "oncor_texas"):
+    if utility in CATALOG_SCENARIO_UTILITIES:
         plan = next(p for p in adapter(utility).catalog() if p["id"] == plan_id)
         return tuple(plan["equipment_modes"])
     return SCENARIOS

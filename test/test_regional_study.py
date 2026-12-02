@@ -84,7 +84,7 @@ def test_regions_do_not_derive_account_identity_from_state_or_node():
     r["regional_account"]["state_jurisdiction"]="NC"
     with pytest.raises(ValueError,match="independently consistent"):prepare(r)
     r=request();r["regional_account"]["retail_supplier"]="third_party"
-    with pytest.raises(ValueError,match="contract"):prepare(r)
+    with pytest.raises(ValueError,match="retail supplier"):prepare(r)
 
 
 def test_va_defaults_keep_the_hypothetical_account_and_history_month():

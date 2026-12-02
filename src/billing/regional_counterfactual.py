@@ -9,6 +9,8 @@ from copy import deepcopy
 
 
 MODES = {
+    "aep_texas_central": ("export_mode", "none"),
+    "centerpoint_houston_texas": ("export_mode", "none"),
     "oncor_texas": ("export_mode", "none"),
     "ugi_electric_pennsylvania": ("export_mode", "none"),
     "kingsport_power_tennessee": ("export_mode", "none"),
@@ -93,7 +95,7 @@ def grid_only_counterfactual(utility, account, state=None):
             inherited[key] = value
 
     applied = mode == "net_metering"
-    if utility in ("ugi_electric_pennsylvania", "kingsport_power_tennessee", "naperville_illinois", "oncor_texas"):
+    if utility in ("ugi_electric_pennsylvania", "kingsport_power_tennessee", "naperville_illinois", "oncor_texas", "centerpoint_houston_texas", "aep_texas_central"):
         applied = bool(result.get("der_ordinary_service_confirmed") or result.get("nms_approved"))
         for key, value in (("der_ordinary_service_confirmed", False), ("der_activation_date", ""),
                            ("der_eligibility_source", ""), ("battery_interconnection_confirmed", False),

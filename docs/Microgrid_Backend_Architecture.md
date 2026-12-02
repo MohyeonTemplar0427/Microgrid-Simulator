@@ -1,5 +1,13 @@
 # Microgrid backend architecture
 
+[AEP Texas Central](AEP_Texas_Central.md) pairs legacy Central delivery with NEC variable residential or small-commercial import service. The adapter uses AEP cycle 31, an independent retail bill date, and utility and supplier demand limits in kW.
+
+[CenterPoint Energy Houston Electric](CenterPoint_Houston.md) pairs the Houston
+delivery tariff with a territory-specific retail contract. Commercial eligibility
+uses measured 15-minute kVA, prior monthly peaks and a separate lower bound on
+native-load power factor. The scheduled utility read and the REP bill date have
+separate roles. NEC can use approved zero-export solar and PV-charged storage.
+
 [Oncor Electric Delivery and Texas retail contracts](Oncor_Texas.md) describes
 the ERCOT regional adapter. Each study pairs an Oncor delivery schedule with a
 dated retail contract from NEC, Constellation, 4Change or Ambit. Supply, Oncor

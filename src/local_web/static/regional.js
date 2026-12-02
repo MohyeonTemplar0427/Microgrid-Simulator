@@ -25,6 +25,13 @@ function regionalRateEvidenceContext(plan,account,start,end) {
   return {mode,accepted,relevant,show_controls:relevant||mode!=="verified"||accepted,
     assumptions,coverage:[...(plan.coverage||[]),...(mode==="provisional_2025"&&accepted?plan.provisional_coverage||[]:[])]};
 }
+function regionalSeparateBillingDates(plan,cycle) {
+  const period=plan.coverage.some(w=>w.start<=cycle.start_date && cycle.end_date<=w.end);
+  if(!period)throw new Error("The service cycle falls outside verified delivery rates.");
+  const days=(Date.parse(cycle.bill_date)-Date.parse(cycle.end_date))/86400000;
+  if(!(days>=0 && days<=31) || !plan.retail_bill_coverage.some(w=>w.start<=cycle.bill_date && cycle.bill_date<=w.end))
+    throw new Error("Enter a verified NEC retail bill date within 31 days of the closing AEP read.");
+}
 function regionalIntervalSupport(select,plan) {
   const allowed=plan?.interval_minutes||[15,30];
   for(const option of select.options)option.disabled=!allowed.includes(Number(option.value));
@@ -76,7 +83,7 @@ function buildRegionalStudyRequest(base,v) {
   r.include_degradation_in_optimization=v.include_degradation_in_optimization===true;
   return r;
 }
-if(typeof module!=="undefined")module.exports={buildRegionalStudyRequest,regionalCalendarCycles,regionalRateEvidenceContext,regionalIntervalSupport,regionalCarbonControl,regionalCarbonResultText,regionalUnavailableReason};
+if(typeof module!=="undefined")module.exports={buildRegionalStudyRequest,regionalCalendarCycles,regionalSeparateBillingDates,regionalRateEvidenceContext,regionalIntervalSupport,regionalCarbonControl,regionalCarbonResultText,regionalUnavailableReason};
 
 if(typeof document!=="undefined") {
   let currentKey=null,nativeCsv=null,era5=null,era5Key=null,wasActive=false,marketCsv=null;
@@ -150,7 +157,7 @@ if(typeof document!=="undefined") {
     heading.textContent="Advanced account facts · history, contracts and special eligibility";advancedFields.className="form-grid";advanced.style.gridColumn="1/-1";advanced.append(heading,advancedFields);
     const basic=new Set(["gs_no_qualifying_gsds_history_confirmed","legacy_gs_refund_entitlement_confirmed","gs_fixed_imputed_usage_excluded_confirmed","january_refund_eligibility_confirmed","rs_special_demand_inactive_confirmed","gs_small_confirmed","ptc_review_confirmed","solely_residential_use_confirmed","no_special_rates_confirmed","sc2_non_demand_confirmed","no_ami_opt_out_fee_confirmed","county","service_division","gs_no_demand_meter_confirmed","gs_minimum_domain_confirmed","gs_standby_not_applicable_confirmed","der_activation_date","bgs_rscp_confirmed","quantity_objective_confirmed","unmetered_source","history_confirmed","history_source","demand_method","estimated_demand_source","tax_jurisdiction","tax_source","type_i_confirmed","usc_band","usc_source","usc_assignment_2025_source","usc_assignment_2026_source","subtotal_scope_confirmed","relief_policy","rate_zone","legacy_rate_zone","ts_metering","ts_metering_source","rate_evidence_mode","provisional_assumptions_accepted","supply","supply_arrangement","supplier","eligibility_confirmed","ordinary_use_confirmed","ordinary_service_confirmed","local_charges_confirmed","full_monthly_charges_confirmed","dg_enrollment_confirmed","dg_source","ee_tier","ee_tier_source","no_local_tax_confirmed","der_ordinary_service_confirmed","der_eligibility_source","no_special_provisions_confirmed","locality","parallel_service","parallel_operation_approved","parallel_operation_confirmed","solar_mode","solar_program","export_mode","ami","tou_enrollment_confirmed","legacy_enrollment_confirmed","net_metering_confirmed","voltage","voltage_v","delivery_voltage_kv","phase","power_factor"]);
     const descriptors=selected()?.account_fields||[];
-    if(field("utility").value==="oncor_texas")for(const d of descriptors)basic.add(d.name);
+    if(utility().grid_operator==="ERCOT")for(const d of descriptors)basic.add(d.name);
     const spec=Object.fromEntries(descriptors.map(d=>[typeof d==="string"?d:d.name,typeof d==="string"?{}:d]));
     for(const [key,v] of Object.entries(value)){
       if(key==="tariff")continue;
@@ -192,7 +199,7 @@ if(typeof document!=="undefined") {
       provisional_assumptions_accepted:field("rg_a_provisional_assumptions_accepted")?.checked},field("start_date").value,field("end_date").value);
     for(const name of ["rate_evidence_mode","provisional_assumptions_accepted"]){const input=field("rg_a_"+name);if(input){input.closest("label").hidden=!evidence.show_controls;if(name==="provisional_assumptions_accepted")input.disabled=evidence.mode==="verified";}}
     const previousAlternative=f("alternative").value;
-    f("alternative").replaceChildren(option("","No alternative"),...plans().filter(p=>p.status==="supported"&&field("utility").value!=="oncor_texas"&&p.id!==plan?.id&&((p.voltage||utility().accounts[p.id]?.voltage||base().electrical_service.voltage)===(plan?.voltage||utility().accounts[plan?.id]?.voltage||base().electrical_service.voltage))).map(p=>option(p.id,p.label)));
+    f("alternative").replaceChildren(option("","No alternative"),...plans().filter(p=>p.status==="supported"&&utility().grid_operator!=="ERCOT"&&p.id!==plan?.id&&((p.voltage||utility().accounts[p.id]?.voltage||base().electrical_service.voltage)===(plan?.voltage||utility().accounts[plan?.id]?.voltage||base().electrical_service.voltage))).map(p=>option(p.id,p.label)));
     if([...f("alternative").options].some(o=>o.value===previousAlternative))f("alternative").value=previousAlternative;
     $("regional-nem-hypothetical").hidden=f("export").value!=="net_metering";
     $("regional-nem-hypothetical").disabled=f("verification").value!=="hypothetical_case";
@@ -207,6 +214,11 @@ if(typeof document!=="undefined") {
     const region=grid==="MISO"?`Resource adequacy zone: ${utility().resource_adequacy_zone} · Transmission zone: ${utility().transmission_zone||"Not assigned"} · Transmission owner: ${utility().transmission_owner||"Not assigned; verify site-specific ownership"} · LRZ is not a pricing node. ${utility().transmission_ownership_context||""}`:grid==="ERCOT"?"Wholesale settlement point unassigned":`Transmission zone: ${utility().transmission_zone}`;
     $("regional-identity").textContent=`Distribution: ${utility().label} · Jurisdiction: ${utility().state} · Retail supplier: ${plan?.retail_supplier||(grid==="ERCOT"?"Choose a retail plan":utility().label)} · Grid operator: ${grid} · ${region} · Wholesale pricing identity is separate.`;
     $("regional-coverage").textContent=regionalUnavailableReason(utility(),siteCustomerClass())||(plan?`${plan.eligibility||"Confirm actual eligibility."} Verified: ${(plan.coverage||[]).map(w=>w.start+" → "+w.end).join(", ")}. ${(plan.limitations||[]).join(" ")}`:"Choose a plan to inspect its verified dates and requirements.");
+    if(plan?.retail_bill_coverage){
+      const dates=windows=>windows.map(w=>w.start+" → "+w.end).join(", ");
+      $("regional-coverage").textContent=plan.eligibility+" Delivery service dates "+dates(plan.coverage)+
+        ". NEC retail bill dates "+dates(plan.retail_bill_coverage)+". "+plan.limitations.join(" ");
+    }
     if(plan?.provisional_coverage)$("regional-coverage").textContent+=" Provisional coverage, only with explicit acceptance: "+plan.provisional_coverage.map(w=>w.start+" → "+w.end).join(", ")+". These are assumed historical estimates, not verified tariffs.";
     $("regional-assumptions").hidden=!evidence.assumptions.length;
     $("regional-assumption-list").replaceChildren();for(const item of evidence.assumptions){const p=document.createElement("p");p.textContent=`${item.id} · ${item.start} → ${item.end} · ${item.basis}: ${item.explanation} Values: ${JSON.stringify(item.assumed_values)}`;$("regional-assumption-list").append(p);}
@@ -274,7 +286,9 @@ if(typeof document!=="undefined") {
       const list=f("cycle_mode").value==="documented"?JSON.parse(f("cycles").value):regionalCalendarCycles(field("start_date").value,field("end_date").value);
       const a=accountValue(),coverage=regionalRateEvidenceContext(selected(),a,field("start_date").value,field("end_date").value).coverage;
       const covered=day=>coverage.some(w=>w.start<=day&&day<=w.end);
-      for(const cycle of list){if(field("utility").value==="pseg"){
+      for(const cycle of list){if(selected()?.retail_bill_coverage){
+        regionalSeparateBillingDates(selected(),cycle);
+      }else if(field("utility").value==="pseg"){
         if(!covered(cycle.bill_date))throw new Error("The utility bill date is outside verified tariff coverage. PSE&G selects rates by bill date; review the documented cycles.");
       }else {if((selected()?.bill_month_coverage_required||field("utility").value==="dte_electric")&&!covered(cycle.bill_date))throw new Error("Bill date is outside the selected supply/rider evidence coverage.");for(let day=cycle.start_date;day<=cycle.end_date;){if(!covered(day))throw new Error("Service date "+day+" is outside the selected component coverage. Review verified dates or explicitly accept the documented provisional assumptions in the account step; no automatic substitution is used.");const next=new Date(day+"T00:00:00Z");next.setUTCDate(next.getUTCDate()+1);day=next.toISOString().slice(0,10);}}}
     }
