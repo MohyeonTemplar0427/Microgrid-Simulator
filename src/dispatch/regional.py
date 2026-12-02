@@ -36,13 +36,21 @@ def optimize_cycle(inputs,utility,account,battery=None,*,state=None,wear=0.,incl
     if terminal_energy is not None and (b is None or isinstance(terminal_energy,bool) or not isinstance(terminal_energy,(int,float))
             or not np.isfinite(terminal_energy) or not b.minimum_energy_kWh<=terminal_energy<=b.maximum_energy_kWh):
         raise ValueError("Terminal battery energy must be finite and within configured SOC bounds.")
+    if utility == "cps_energy" and (pv.any() or b is not None) and not equipment:
+        raise ValueError("Provide the approved CPS Energy inverter and storage ratings for this installation.")
     equipment=equipment or {"pv":bool(pv.max()>0),"battery":b is not None,
                             "pv_ac_kw":float(pv.max()),"battery_kw":b.max_discharge_kw if b else 0.}
     module=adapter(utility)
     if hasattr(module, "validate_dispatch_inputs"):
-        equipment = {**equipment, "pv": bool(equipment.get("pv") or pv.any()), "battery": b is not None}
+        has_battery = b is not None or (utility in ("pedernales_electric_texas", "coserv_texas") and bool(equipment.get("battery")))
+        equipment = {**equipment, "pv": bool(equipment.get("pv") or pv.any()), "battery": has_battery}
         module.validate_dispatch_inputs(account, load, export_enabled=export_enabled, grid_charging=grid_charging)
     module.validate_account(account,index,equipment=equipment)
+    if utility == "cps_energy":
+        pv_exceeds_rating = pv.any() and pv.max() > equipment["pv_ac_kw"] + 1e-7
+        battery_exceeds_rating = b is not None and b.max_discharge_kw > equipment["battery_kw"] + 1e-7
+        if pv_exceeds_rating or battery_exceeds_rating:
+            raise ValueError("Simulated output exceeds the declared CPS Energy equipment rating.")
     if hasattr(module,"validate_state"):
         module.validate_state(account,index,state=state,equipment=equipment)
     objective_account,objective_state=(module.objective_inputs(account,state,credit_objective_policy)

@@ -29,8 +29,10 @@ function regionalSeparateBillingDates(plan,cycle) {
   const period=plan.coverage.some(w=>w.start<=cycle.start_date && cycle.end_date<=w.end);
   if(!period)throw new Error("The service cycle falls outside verified delivery rates.");
   const days=(Date.parse(cycle.bill_date)-Date.parse(cycle.end_date))/86400000;
+  if(plan.tnmp_schedule && days<(cycle.end_date.endsWith("-12-31")?2:1))
+    throw new Error("Enter the NEC statement date on or after the scheduled TNMP cycle 99 delivery invoice.");
   if(!(days>=0 && days<=31) || !plan.retail_bill_coverage.some(w=>w.start<=cycle.bill_date && cycle.bill_date<=w.end))
-    throw new Error("Enter a verified NEC retail bill date within 31 days of the closing AEP read.");
+    throw new Error("Enter a verified NEC retail bill date within 31 days of the closing delivery meter read.");
 }
 function regionalIntervalSupport(select,plan) {
   const allowed=plan?.interval_minutes||[15,30];
@@ -214,6 +216,10 @@ if(typeof document!=="undefined") {
     const region=grid==="MISO"?`Resource adequacy zone: ${utility().resource_adequacy_zone} · Transmission zone: ${utility().transmission_zone||"Not assigned"} · Transmission owner: ${utility().transmission_owner||"Not assigned; verify site-specific ownership"} · LRZ is not a pricing node. ${utility().transmission_ownership_context||""}`:grid==="ERCOT"?"Wholesale settlement point unassigned":`Transmission zone: ${utility().transmission_zone}`;
     $("regional-identity").textContent=`Distribution: ${utility().label} · Jurisdiction: ${utility().state} · Retail supplier: ${plan?.retail_supplier||(grid==="ERCOT"?"Choose a retail plan":utility().label)} · Grid operator: ${grid} · ${region} · Wholesale pricing identity is separate.`;
     $("regional-coverage").textContent=regionalUnavailableReason(utility(),siteCustomerClass())||(plan?`${plan.eligibility||"Confirm actual eligibility."} Verified: ${(plan.coverage||[]).map(w=>w.start+" → "+w.end).join(", ")}. ${(plan.limitations||[]).join(" ")}`:"Choose a plan to inspect its verified dates and requirements.");
+    if(plan?.bill_date_coverage){
+      const dates=plan.bill_date_coverage.map(w=>w.start+" → "+w.end).join(", ");
+      $("regional-coverage").textContent=plan.eligibility+" Verified bill dates "+dates+". "+plan.limitations.join(" ");
+    }
     if(plan?.retail_bill_coverage){
       const dates=windows=>windows.map(w=>w.start+" → "+w.end).join(", ");
       $("regional-coverage").textContent=plan.eligibility+" Delivery service dates "+dates(plan.coverage)+
@@ -260,8 +266,8 @@ if(typeof document!=="undefined") {
     const values={verification:"hypothetical_case",reference:d.regional_account.reference,load_source:d.load.source,cycle_mode:"calendar",credit_policy:d.credit_objective_policy,
       export:"non_export",
       voltage:d.electrical_service.voltage,phase:d.electrical_service.phase,volts:d.electrical_service.nominal_voltage_v,
-      electrical_source:d.electrical_service.reference,operation_source:"Explicit hypothetical approved parallel non-export installation; review account facts"};
-    if(["kentucky_power_kentucky","duke_energy_kentucky"].includes(field("utility").value)&&page.contains(f("cycle_mode"))&&f("cycles").value===""){
+      electrical_source:d.electrical_service.reference,operation_source:d.operating_contract.reference||"Explicit hypothetical approved parallel non-export installation; review account facts"};
+    if(["kentucky_power_kentucky","duke_energy_kentucky","texas_new_mexico_power"].includes(field("utility").value)&&page.contains(f("cycle_mode"))&&f("cycles").value===""){
       f("cycle_mode").value="documented";f("cycles").value=JSON.stringify(d.billing_cycles,null,2);
     }
     for(const [key,v] of Object.entries(values)){const input=f(key);if(page.contains(input)&&input.value==="")input.value=v;}
@@ -288,6 +294,9 @@ if(typeof document!=="undefined") {
       const covered=day=>coverage.some(w=>w.start<=day&&day<=w.end);
       for(const cycle of list){if(selected()?.retail_bill_coverage){
         regionalSeparateBillingDates(selected(),cycle);
+      }else if(selected()?.bill_date_coverage){
+        if(!selected().bill_date_coverage.some(w=>w.start<=cycle.bill_date&&cycle.bill_date<=w.end))
+          throw new Error("The statement date falls outside the verified rates for "+selected().label+". Review the documented bill date.");
       }else if(field("utility").value==="pseg"){
         if(!covered(cycle.bill_date))throw new Error("The utility bill date is outside verified tariff coverage. PSE&G selects rates by bill date; review the documented cycles.");
       }else {if((selected()?.bill_month_coverage_required||field("utility").value==="dte_electric")&&!covered(cycle.bill_date))throw new Error("Bill date is outside the selected supply/rider evidence coverage.");for(let day=cycle.start_date;day<=cycle.end_date;){if(!covered(day))throw new Error("Service date "+day+" is outside the selected component coverage. Review verified dates or explicitly accept the documented provisional assumptions in the account step; no automatic substitution is used.");const next=new Date(day+"T00:00:00Z");next.setUTCDate(next.getUTCDate()+1);day=next.toISOString().slice(0,10);}}}

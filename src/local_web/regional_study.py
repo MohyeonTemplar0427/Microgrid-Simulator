@@ -19,7 +19,12 @@ from .contract import DEFAULT_SITE_REQUEST,number,identifier
 from .site_profile import customer_class
 
 
-SITES={"aep_texas_central": (27.80, -97.40, "Illustrative Corpus Christi weather site. Confirm the legacy AEP Texas Central meter territory and NEC enrollment independently."),
+SITES={"texas_new_mexico_power": (33.05, -96.99, "Illustrative Lewisville weather site. Confirm TNMP delivery and NEC enrollment from the meter and contract."),
+       "coserv_texas": (33.13, -97.04, "Illustrative North Texas site. Verify CoServ meter assignment, recovery charge applicability and local taxes from account records."),
+       "pedernales_electric_texas": (30.28, -98.41, "Illustrative Texas Hill Country site. Confirm PEC service, tax jurisdiction and account classification separately."),
+       "austin_energy": (30.27, -97.74, "Illustrative Austin site. Confirm inside-city service and the assigned Austin Energy class from the electric account."),
+       "cps_energy": (29.42, -98.49, "Illustrative San Antonio weather site. Confirm CPS Energy service, city limits and assigned tariff from account records."),
+       "aep_texas_central": (27.80, -97.40, "Illustrative Corpus Christi weather site. Confirm the legacy AEP Texas Central meter territory and NEC enrollment independently."),
        "centerpoint_houston_texas": (29.76, -95.37, "Illustrative Houston weather site. Confirm the delivery meter and Houston retail contract independently."),
        "oncor_texas": (32.78, -96.80, "Illustrative Dallas weather site. Verify Oncor delivery, REP agreement and tax jurisdiction independently."),
        "rappahannock_electric_cooperative":(38.60,-78.80,"Illustrative unincorporated Rockingham County, VA only; REC billing remains unavailable pending complete tax evidence."),
@@ -169,7 +174,7 @@ def defaults(utility="dominion_energy_virginia",kind="residential",plan_id=None)
         request["account"].update(module.hypothetical_defaults(plan_id,day=start))
         for cycle in request["billing_cycles"]:
             cycle.update(module.hypothetical_cycle_fields(cycle["start_date"]))
-    if utility in ("ugi_electric_pennsylvania", "kingsport_power_tennessee", "naperville_illinois", "oncor_texas", "centerpoint_houston_texas", "aep_texas_central"):
+    if utility in ("ugi_electric_pennsylvania", "kingsport_power_tennessee", "naperville_illinois", "oncor_texas", "centerpoint_houston_texas", "texas_new_mexico_power", "aep_texas_central", "cps_energy", "austin_energy", "pedernales_electric_texas", "coserv_texas"):
         request["solar"]["dc_capacity_kw"] = 2.
         request["pv_capacity_kw"] = 1.5
         request["operating_contract"]["renewable_only_charging"] = "pv_battery" in plan["equipment_modes"]
@@ -179,6 +184,14 @@ def defaults(utility="dominion_energy_virginia",kind="residential",plan_id=None)
             request["battery"] = None
         if "pv_only" not in plan["equipment_modes"]:
             request["solar"]["dc_capacity_kw"] = request["pv_capacity_kw"] = 0.
+    if utility == "texas_new_mexico_power":
+        request["billing_cycles"][0].update(bill_date=account["bill_date"], source=account["cycle_source"])
+    if utility == "coserv_texas":
+        request["operating_contract"]["reference"] = "Ordinary grid-only CoServ service."
+    if utility == "pedernales_electric_texas":
+        request["operating_contract"]["reference"] = "Ordinary grid-only PEC service."
+    if utility == "austin_energy":
+        request["operating_contract"]["reference"] = "Ordinary Austin Energy grid service with no installed generation or storage."
     return request
 
 
@@ -382,7 +395,7 @@ def prepare(r):
         raise ValueError("Electrical phase must match the confirmed account phase.")
     equipment={"pv":pv,"battery":battery is not None,"pv_ac_kw":r["pv_capacity_kw"],"battery_kw":battery.max_discharge_kw if battery else 0.,
         "renewable_only_charging":op["renewable_only_charging"],"no_battery_export":op["no_battery_export"]}
-    if utility in ("ugi_electric_pennsylvania", "kingsport_power_tennessee", "naperville_illinois", "oncor_texas", "centerpoint_houston_texas", "aep_texas_central"):
+    if utility in ("ugi_electric_pennsylvania", "kingsport_power_tennessee", "naperville_illinois", "oncor_texas", "centerpoint_houston_texas", "texas_new_mexico_power", "aep_texas_central", "cps_energy", "austin_energy", "pedernales_electric_texas", "coserv_texas"):
         equipment["pv_dc_kw"] = r["solar"]["dc_capacity_kw"]
         if op["mode"] != "non_export" or op["grid_charging_confirmed"]:
             raise ValueError("Select non-export operation without grid charging for this tariff.")
@@ -416,18 +429,44 @@ def prepare(r):
     if utility=="duquesne_light_pennsylvania" and (pv or battery) and (op["grid_charging_confirmed"] or op["mode"]!="non_export"):
         raise ValueError("Duquesne first renewable scope requires non-export operation and PV-only battery charging.")
     cycles=list(cycle_partitions(grid.index,r["billing_cycles"]))
-    if utility == "aep_texas_central":
+    if utility in ("texas_new_mexico_power", "aep_texas_central", "cps_energy", "austin_energy", "pedernales_electric_texas", "coserv_texas"):
         bill_dates = [cycle["bill_date"] for _, _, cycle in cycles]
         if any(current <= previous for previous, current in zip(bill_dates, bill_dates[1:])):
-            raise ValueError("Each AEP Central cycle needs its own successive ordinary NEC bill date.")
-    if utility in ("duke_energy_kentucky", "delaware_electric_cooperative", "potomac_edison_west_virginia","mon_power_west_virginia","aes_ohio","oncor_texas"):
+            if utility == "coserv_texas":
+                raise ValueError("Provide successive CoServ statement dates.")
+            if utility == "pedernales_electric_texas":
+                raise ValueError("Provide successive PEC statement dates for the monthly bills.")
+            if utility == "austin_energy":
+                raise ValueError("Provide successive Austin Energy bill-rendered dates.")
+            if utility == "cps_energy":
+                raise ValueError("Supply successive ordinary CPS Energy statement dates for the monthly bills.")
+            raise ValueError("Each service cycle needs its own successive ordinary NEC bill date.")
+    if utility in ("duke_energy_kentucky", "delaware_electric_cooperative", "potomac_edison_west_virginia","mon_power_west_virginia","aes_ohio","oncor_texas","cps_energy"):
         _,first_block,first_cycle=cycles[0]
         module.validate_state(cycle_account(a,first_cycle),grid.index[first_block],state=None,equipment=equipment)
+    pec_demand_state = None
     for _,block,cycle in cycles:
-        if utility in ("oncor_texas", "centerpoint_houston_texas", "aep_texas_central") and cycle["account_overrides"]:
+        if utility == "coserv_texas" and cycle["account_overrides"]:
+            raise ValueError("CoServ cycle overrides cannot replace the documented assignment or rider eligibility.")
+        if utility == "pedernales_electric_texas" and cycle["account_overrides"]:
+            raise ValueError("PEC cycle overrides cannot replace the assigned tariff, meter history or dated account decisions.")
+        if utility == "austin_energy":
+            if cycle["account_overrides"]:
+                raise ValueError("Austin Energy cycle overrides cannot change the documented account or annual classification history.")
+            if cycle["kind"] == "hypothetical_calendar" and (
+                    grid.index[block][0].day != 1 or not grid.index[block][-1].is_month_end):
+                raise ValueError("Provide the documented Austin Energy read dates for an off-calendar cycle.")
+        if utility == "cps_energy" and cycle["account_overrides"]:
+            raise ValueError("CPS Energy cycle overrides cannot replace the service agreement or opening summer demand history.")
+        if utility in ("oncor_texas", "centerpoint_houston_texas", "aep_texas_central", "texas_new_mexico_power") and cycle["account_overrides"]:
             raise ValueError("Texas cycle overrides cannot change the documented meter, tax profile or signed retail agreement.")
-        module.validate_account(cycle_account(a,cycle),grid.index[block],equipment=equipment)
-        if utility in ("ugi_electric_pennsylvania", "kingsport_power_tennessee", "naperville_illinois", "oncor_texas", "centerpoint_houston_texas", "aep_texas_central"):
+        cycle_facts = cycle_account(a, cycle)
+        module.validate_account(cycle_facts, grid.index[block], equipment=equipment)
+        if utility == "coserv_texas":
+            module.validate_native_load(cycle_facts, load[block])
+        if utility == "pedernales_electric_texas" and a["tariff"] == "SP1":
+            _, pec_demand_state = module.review_demand(cycle_facts, grid.index[block], load[block], pec_demand_state)
+        if utility in ("ugi_electric_pennsylvania", "kingsport_power_tennessee", "naperville_illinois", "oncor_texas", "centerpoint_houston_texas", "aep_texas_central", "texas_new_mexico_power"):
             module.validate_native_load(cycle_account(a,cycle), load[block])
         if utility in ("duke_energy_kentucky", "delaware_electric_cooperative", "potomac_edison_west_virginia", "wheeling_power_west_virginia", "kentucky_power_kentucky", "southern_maryland_electric_cooperative", "northern_virginia_electric_cooperative", "appalachian_power_west_virginia", "pepco_district_of_columbia", "delmarva_delaware", "mon_power_west_virginia", "indiana_michigan_power_michigan", "indiana_michigan_power_indiana"):
             module.validate_native_load(cycle_account(a,cycle), load[block])
@@ -449,7 +488,7 @@ def prepare(r):
     alternatives=r.get("tariff_comparisons",[])
     if not isinstance(alternatives,list) or len(alternatives)>1 or any(not isinstance(p,str) for p in alternatives):
         raise ValueError("Choose at most one alternative tariff for an independently optimized comparison.")
-    if alternatives and utility in ("oncor_texas", "centerpoint_houston_texas", "aep_texas_central"):
+    if alternatives and utility in ("oncor_texas", "centerpoint_houston_texas", "aep_texas_central", "texas_new_mexico_power"):
         raise ValueError("Configure separate Texas retail studies for independently documented retail contracts.")
     for alternative in alternatives:
         if alternative==a["tariff"] or alternative not in plans or plans[alternative].get("status")!="supported" or plans[alternative].get("customer_class")!=kind:

@@ -9,6 +9,11 @@ from copy import deepcopy
 
 
 MODES = {
+    "texas_new_mexico_power": ("export_mode", "none"),
+    "coserv_texas": ("export_mode", "none"),
+    "pedernales_electric_texas": ("export_mode", "none"),
+    "austin_energy": ("export_mode", "none"),
+    "cps_energy": ("export_mode", "none"),
     "aep_texas_central": ("export_mode", "none"),
     "centerpoint_houston_texas": ("export_mode", "none"),
     "oncor_texas": ("export_mode", "none"),
@@ -79,6 +84,14 @@ def grid_only_counterfactual(utility, account, state=None):
     result, inherited = deepcopy(account), deepcopy(state)
     field, ordinary_mode = MODES[utility]
     mode = account.get(field)
+    if utility == "texas_new_mexico_power" and mode != ordinary_mode:
+        raise ValueError("TNMP studies require zero export.")
+    if utility == "coserv_texas" and mode != ordinary_mode:
+        raise ValueError("CoServ requires ordinary grid-only service.")
+    if utility == "pedernales_electric_texas" and mode != ordinary_mode:
+        raise ValueError("PEC studies require the ordinary grid-only flat-rate account.")
+    if utility == "austin_energy" and mode != ordinary_mode:
+        raise ValueError("Austin Energy studies require a confirmed ordinary grid-only account.")
     if mode not in (ordinary_mode, "net_metering"):
         raise ValueError("Validate the explicit solar enrollment before creating its grid-only reference.")
     changed_account, changed_state = [], []
@@ -95,7 +108,7 @@ def grid_only_counterfactual(utility, account, state=None):
             inherited[key] = value
 
     applied = mode == "net_metering"
-    if utility in ("ugi_electric_pennsylvania", "kingsport_power_tennessee", "naperville_illinois", "oncor_texas", "centerpoint_houston_texas", "aep_texas_central"):
+    if utility in ("ugi_electric_pennsylvania", "kingsport_power_tennessee", "naperville_illinois", "oncor_texas", "centerpoint_houston_texas", "aep_texas_central", "texas_new_mexico_power", "cps_energy"):
         applied = bool(result.get("der_ordinary_service_confirmed") or result.get("nms_approved"))
         for key, value in (("der_ordinary_service_confirmed", False), ("der_activation_date", ""),
                            ("der_eligibility_source", ""), ("battery_interconnection_confirmed", False),

@@ -94,7 +94,7 @@ PJM_FOURTH5_CASES = (
     ("naperville_illinois", "residential", "FRS"), ("naperville_illinois", "commercial", "FGS"),
 )
 FOURTH5_UTILITIES = {row[0] for row in PJM_FOURTH5_CASES}
-TEXAS_UTILITIES = ("oncor_texas", "centerpoint_houston_texas", "aep_texas_central")
+TEXAS_UTILITIES = ("oncor_texas", "centerpoint_houston_texas", "texas_new_mexico_power", "aep_texas_central", "cps_energy", "austin_energy", "pedernales_electric_texas", "coserv_texas")
 CATALOG_SCENARIO_UTILITIES = FOURTH5_UTILITIES.union(TEXAS_UTILITIES)
 NEXT5_MONTHLY_DATES = {
     "potomac_edison_west_virginia": ("2025-11-01", "2025-11-30"),
@@ -124,6 +124,8 @@ PEPCO_CASES = (("pepco_maryland", "residential", "R"), ("pepco_maryland", "comme
 # Exact-year files keep current-year validation from reusing2025 weather.
 # Existing Minnesota cache windows and hashes remain unchanged.
 YEARLY_ERA5_WINDOWS = {
+    "cps_energy": ((2025, "2025-01-01", "2025-12-31"), (2026, "2026-01-01", "2026-10-31")),
+    "texas_new_mexico_power": ((2025, "2025-01-01", "2025-12-31"), (2026, "2026-01-01", "2026-10-31")),
     "aep_texas_central": ((2025, "2025-01-01", "2025-12-31"), (2026, "2026-01-01", "2026-10-31")),
     "centerpoint_houston_texas": ((2025, "2025-01-01", "2025-12-31"), (2026, "2026-01-01", "2026-10-31")),
     "oncor_texas": ((2025, "2025-01-01", "2025-12-31"), (2026, "2026-01-01", "2026-10-31")),
@@ -362,6 +364,13 @@ def case_request(utility, kind, period="annual", *, plan=None, ciep_inputs=None,
     name=(f"{utility} {r['account']['tariff']} {start}–{end} custom" if custom is not None else f"{utility} {kind} {start[:4]} {period} validation")
     r.update(name=name, start_date=start, end_date=end,
              billing_cycles=calendar_cycles(start, end))
+    if utility == "texas_new_mexico_power":
+        previous_bill = None
+        for cycle in r["billing_cycles"]:
+            first = pd.Timestamp(cycle["start_date"]).date()
+            previous_bill = adapter(utility).hypothetical_bill_date(r["account"]["tariff"], first, after=previous_bill)
+            cycle["bill_date"] = previous_bill.isoformat()
+            cycle["source"] = "Hypothetical TNMP cycle 99 month-end read and scheduled delivery invoice, followed by the specified NEC bill."
     if utility == "aep_texas_central" and period == "annual":
         # All twelve ordinary cycle-31 AEP invoices are issued on the actual month end.
         # The independent, hypothetical NEC retail billing schedule runs one day later.
@@ -372,7 +381,7 @@ def case_request(utility, kind, period="annual", *, plan=None, ciep_inputs=None,
         r["billing_cycles"]=duke_2025_regular_cycles()
         r["name"] += " · hypothetical meter readings"
     account = r["account"]
-    if utility in ("centerpoint_houston_texas", "aep_texas_central"):
+    if utility in ("centerpoint_houston_texas", "texas_new_mexico_power", "aep_texas_central", "cps_energy", "austin_energy", "pedernales_electric_texas", "coserv_texas"):
         account.update(adapter(utility).hypothetical_defaults(account["tariff"], day=start, end_day=end))
         account["bill_date"] = r["billing_cycles"][0]["bill_date"]
     elif utility in FOURTH5_UTILITIES or utility == "oncor_texas":
@@ -483,7 +492,16 @@ def case_request(utility, kind, period="annual", *, plan=None, ciep_inputs=None,
                 ("sc_history_through_month","sc_monthly_demands_kw","sc_review_source")})
     r["operating_contract"].update(interconnection_confirmed=True, grid_charging_confirmed=True,
         reference="Explicit hypothetical utility-approved non-export PV/storage account; no export compensation assumed")
-    if utility in CATALOG_SCENARIO_UTILITIES:
+    if utility == "coserv_texas":
+        r["operating_contract"].update(interconnection_confirmed=False, grid_charging_confirmed=False,
+            reference="Hypothetical ordinary grid-only CoServ account.")
+    elif utility == "pedernales_electric_texas":
+        r["operating_contract"].update(interconnection_confirmed=False, grid_charging_confirmed=False,
+            reference="Hypothetical ordinary grid-only PEC account.")
+    elif utility == "austin_energy":
+        r["operating_contract"].update(interconnection_confirmed=False, grid_charging_confirmed=False,
+            reference="Hypothetical ordinary grid-only Austin Energy electric account.")
+    elif utility in CATALOG_SCENARIO_UTILITIES:
         r["operating_contract"].update(grid_charging_confirmed=False, renewable_only_charging=r["battery"] is not None,
             reference="Hypothetical utility approval for the exact equipment selected, with zero export.")
     if utility.startswith("firstenergy_") or utility in ("duke_energy_kentucky", "delaware_electric_cooperative", "potomac_edison_west_virginia", "wheeling_power_west_virginia", "kentucky_power_kentucky", "northern_virginia_electric_cooperative", "appalachian_power_west_virginia", "pepco_district_of_columbia", "delmarva_delaware", "mon_power_west_virginia", "indiana_michigan_power_michigan", "indiana_michigan_power_indiana", "appalachian_power_virginia","duke_energy_ohio","aes_ohio","duquesne_light_pennsylvania"):
@@ -526,6 +544,10 @@ def prepare_inputs(folder, *, env_file=None, utilities=None, include_va_history=
     previous = json.loads(previous_file.read_text()) if previous_file.exists() else {}
     manifest = {"created_at": datetime.now(timezone.utc).isoformat(), "sources": deepcopy(previous.get("sources", {}))}
     for utility in utilities:
+        if utility in TEXAS_UTILITIES and all(
+                plan["equipment_modes"] == ["grid_only"] for plan in adapter(utility).catalog()
+                if plan.get("status") == "supported"):
+            continue
         path = folder/utility
         path.mkdir(exist_ok=True)
         if utility in YEARLY_ERA5_WINDOWS:
@@ -588,7 +610,7 @@ def attach_weather(app, request, inputs):
     utility = request["site"]["utility"]
     if utility in TEXAS_UTILITIES and request["solar"]["dc_capacity_kw"] == 0:
         prepare(request)
-        return request  # A grid-only fixed contract consumes no weather file.
+        return request  # Grid-only studies consume no solar weather file.
     source = private_path(inputs)/utility
     va_history = utility == "dominion_energy_virginia" and request["start_date"].startswith("2025-")
     if utility in YEARLY_ERA5_WINDOWS:
@@ -638,8 +660,107 @@ def attach_weather(app, request, inputs):
 
 def checked_bill_scope(bill, utility, account, index, *, allow_va_history=False, allow_ohio_provisional=False,
                        allow_we_duke_provisional=False):
-    """Allow exactly the documented historical VA tax gap, by explicit opt-in."""
-    if utility in ("centerpoint_houston_texas", "aep_texas_central"):
+    """Check each plan's complete bill or explicitly documented subtotal."""
+    if utility == "coserv_texas":
+        from src.billing import coserv_tx
+        from src.billing.coserv_tx_rates import base_for_month, rates_for_month
+        schedule = account["tariff"]
+        service_month = index[0].strftime("%Y-%m")
+        billing_month = account["billing_month"][:7]
+        customer, energy, base_sources = base_for_month(service_month, schedule)
+        rates = rates_for_month(billing_month, schedule)
+        imported = bill["import_kwh"]
+        expected = {"customer_charge": float(customer), "base_energy": imported * float(energy),
+                    "pcrf": imported * float(rates.pcrf), "scrf": imported * float(rates.scrf)}
+        lines, metrics = bill["unrounded_lines"], bill["metrics"]
+        require(bill["is_complete_bill"] is False and bill["excluded_components"] == list(coserv_tx.EXCLUSIONS)
+                and bill["rate_evidence_status"] == "verified" and not bill["rate_assumptions"]
+                and bill["export_kwh"] == 0 and bill["next_state"] == {}
+                and metrics["retail_supplier"] == account["supply"] and metrics["base_schedule"] == schedule
+                and metrics["service_month"] == service_month and metrics["rate_month"] == billing_month
+                and metrics["bill_date"] == account["bill_date"] and metrics["scrf_source"] == account["scrf_source"]
+                and set((*base_sources, *rates.sources)).issubset(bill["rate_sources"])
+                and set(lines) == set(expected) and all(abs(lines[k] - v) < 1e-7 for k, v in expected.items()),
+                "CoServ service charges, signed recovery factors, dates, provenance or recurring scope differ")
+        if schedule == "COM":
+            require(metrics["demand_interval_minutes"] == 15 and 0 <= metrics["peak_kw"] < 35
+                    and metrics["demand_source"] == account["demand_source"],
+                    "CoServ Commercial requires an assigned meter and maximum 15-minute demand below 35 kW")
+        return "verified_charges_subtotal", sorted(coserv_tx.EXCLUSIONS)
+    if utility == "pedernales_electric_texas":
+        from src.billing import pec_tx
+        from src.billing.pec_tx_rates import rates_for_month
+        schedule = account["tariff"]
+        month = index[0].strftime("%Y-%m")
+        rates = rates_for_month(month, schedule)
+        lines = bill["unrounded_lines"]
+        metrics = bill["metrics"]
+        imported = bill["import_kwh"]
+        expected = {"service_availability": float(rates.availability),
+                    "delivery": imported * float(rates.delivery),
+                    "flat_base_power": imported * float(rates.base_power),
+                    "tcos": imported * float(rates.tcos)}
+        if schedule == "RFR":
+            expected.update(ebilling_credit=-float(rates.paperless_credit) if account["ebilling_credit"] else 0.,
+                            edraft_credit=-float(rates.bank_draft_credit) if account["edraft_credit"] else 0.)
+        require(bill["is_complete_bill"] is False and bill["excluded_components"] == list(pec_tx.EXCLUSIONS)
+                and bill["rate_evidence_status"] == "verified" and not bill["rate_assumptions"]
+                and set(rates.sources).issubset(bill["rate_sources"]) and bill["export_kwh"] == 0
+                and metrics["retail_supplier"] == account["supply"] and metrics["rate_month"] == month
+                and metrics["bill_date"] == account["bill_date"] and set(lines) == set(expected)
+                and all(abs(lines[key] - value) < 1e-7 for key, value in expected.items()),
+                "PEC service-month charges, sources, grid import or subtotal scope differ")
+        if schedule == "SP1":
+            prior = metrics["prior_peaks_kw"]
+            peak = metrics["current_peak_kw"]
+            average = (sum(prior.values()) + peak) / 12
+            state = bill["next_state"]
+            expected_history = dict(sorted(prior.items())[1:])
+            expected_history[month] = peak
+            require(len(prior) == 11 and average < 50 and abs(metrics["rolling_average_kw"] - average) < 1e-9
+                    and (max(peak, *prior.values()) < 50 or metrics["retained_class_source"])
+                    and state["through_month"] == month and state["monthly_hourly_peaks_kw"] == expected_history,
+                    "PEC Small Power demand history, rolling eligibility or dated class decision differs")
+        else:
+            require(bill["next_state"] == {}, "Unexpected PEC residential meter history")
+        return "verified_charges_subtotal", sorted(pec_tx.EXCLUSIONS)
+    if utility == "austin_energy":
+        from src.billing.austin_energy_rates import rates_for_month
+        rate_month = account["bill_date"][:7]
+        schedule = account["tariff"]
+        rates = rates_for_month(rate_month, schedule)
+        metrics = bill["metrics"]
+        require(bill["is_complete_bill"] is True and not bill["excluded_components"]
+                and bill["rate_evidence_status"] == "verified" and not bill["rate_assumptions"]
+                and bill["next_state"] == {} and set(rates.sources).issubset(bill["rate_sources"])
+                and metrics["base_schedule"] == schedule and metrics["retail_supplier"] == "Austin Energy"
+                and metrics["bill_date"] == account["bill_date"] and metrics["rate_month"] == rate_month
+                and metrics["psa_usd_per_kwh"] == float(rates.psa)
+                and metrics["psa_adjustment_usd_per_kwh"] == float(rates.psa_adjustment),
+                "Austin Energy bill date, PSA provenance, ordinary electric charges or tax scope differs")
+        if schedule == "SV1":
+            require(metrics["assignment_year"] == int(rate_month[:4]) and metrics["prior_summer_average_kw"] < 10,
+                    "SV1 requires the annual secondary assignment and prior summer average below 10 kW")
+        return "complete_utility_bill", []
+    if utility == "cps_energy":
+        from src.billing import cps_energy
+        from src.billing.cps_energy_rates import rates_for_month
+        month = account["billing_month"][:7]
+        schedule = account["tariff"]
+        factors = rates_for_month(month, schedule)
+        metrics = bill["metrics"]
+        require(bill["is_complete_bill"] is False and bill["excluded_components"] == list(cps_energy.EXCLUSIONS)
+                and bill["rate_evidence_status"] == "verified" and not bill["rate_assumptions"]
+                and metrics["base_schedule"] == schedule and metrics["bill_date"] == account["bill_date"]
+                and metrics["billing_month"] == account["billing_month"]
+                and metrics["base_tariff_sha256"] == cps_energy.BASE_HASHES[schedule]
+                and metrics["adjustment_source_sha256"] == list(factors.source_sha256)
+                and set(factors.sources).issubset(bill["rate_sources"])
+                and metrics["fuel_usd_per_kwh"] == float(factors.fuel)
+                and metrics["regulatory_usd_per_kwh"] == float(factors.regulatory),
+                "CPS schedule, monthly adjustment sources or recurring subtotal scope differs")
+        return "verified_charges_subtotal", sorted(cps_energy.EXCLUSIONS)
+    if utility in ("centerpoint_houston_texas", "aep_texas_central", "texas_new_mexico_power"):
         module = adapter(utility)
         require(bill["is_complete_bill"] is False and bill["excluded_components"] == list(module.EXCLUSIONS)
                 and bill["next_state"] == {} and bill["rate_evidence_status"] == "verified"
