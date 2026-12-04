@@ -56,10 +56,8 @@ def delivery_bill_date(last: date) -> date:
     return last + timedelta(days=2 if last.month == 12 else 1)
 
 
-def delivery_rates(schedule: str, first: date, last: date, *, bill_date: date) -> DeliveryRates:
-    """Return ordinary recurring delivery factors for a documented, original cycle 99 invoice."""
-    if schedule not in ("residential", "secondary_le_5_kw"):
-        raise ValueError("Unverified TNMP delivery schedule.")
+def delivery_sources(first: date, last: date, *, bill_date: date) -> tuple[str, ...]:
+    """Check the original cycle 99 invoice and resolve its contemporaneous tariff and calendar."""
     if (type(first) is not date or type(last) is not date or first.day != 1 or
             last != first.replace(day=monthrange(first.year, first.month)[1])):
         raise ValueError("TNMP delivery requires one complete calendar month on cycle 99.")
@@ -74,6 +72,24 @@ def delivery_rates(schedule: str, first: date, last: date, *, bill_date: date) -
     if first == date(2026, 11, 1):
         raise ValueError("Unverified TNMP Rider IS allocation across the November read and December invoice.")
 
+    book = next(url for effective, url in reversed(_BOOKS) if effective <= bill_date)
+    sources = [book, CALENDARS]
+    if last >= date(2025, 6, 29):
+        sources.append(_PUCT + ("57816_29_1499268.PDF" if last < date(2025, 12, 29) else "58468_45_1558173.PDF"))
+    if date(2026, 3, 1) <= last < date(2026, 9, 1):
+        sources.extend((_PDF + "20260411%29.pdf", _PUCT + "59009_40_1664150.PDF"))
+    if first == date(2026, 3, 1):
+        sources.append("https://interchange.puc.texas.gov/search/documents/?controlNumber=58511&itemNumber=37")
+    if last >= _BASE_CHANGE:
+        sources.append("https://interchange.puc.texas.gov/search/documents/?controlNumber=58964&itemNumber=621")
+    return tuple(dict.fromkeys(sources))
+
+
+def delivery_rates(schedule: str, first: date, last: date, *, bill_date: date) -> DeliveryRates:
+    """Return ordinary recurring delivery factors for a documented, original cycle 99 invoice."""
+    if schedule not in ("residential", "secondary_le_5_kw"):
+        raise ValueError("Unverified TNMP delivery schedule.")
+    sources = delivery_sources(first, last, bill_date=bill_date)
     column = 1 if schedule == "residential" else 2
 
     def values(table):
@@ -85,14 +101,4 @@ def delivery_rates(schedule: str, first: date, last: date, *, bill_date: date) -
             rates[key] = Decimal(next(row[column] for row in reversed(rows) if row[0] <= effective_on))
         return rates
 
-    book = next(url for effective, url in reversed(_BOOKS) if effective <= bill_date)
-    sources = [book, CALENDARS]
-    if last >= date(2025, 6, 29):
-        sources.append(_PUCT + ("57816_29_1499268.PDF" if last < date(2025, 12, 29) else "58468_45_1558173.PDF"))
-    if date(2026, 3, 1) <= last < date(2026, 9, 1):
-        sources.extend((_PDF + "20260411%29.pdf", _PUCT + "59009_40_1664150.PDF"))
-    if first == date(2026, 3, 1):
-        sources.append("https://interchange.puc.texas.gov/search/documents/?controlNumber=58511&itemNumber=37")
-    if last >= _BASE_CHANGE:
-        sources.append("https://interchange.puc.texas.gov/search/documents/?controlNumber=58964&itemNumber=621")
-    return DeliveryRates(values(_MONTHLY), values(_PER_KWH), tuple(dict.fromkeys(sources)))
+    return DeliveryRates(values(_MONTHLY), values(_PER_KWH), sources)

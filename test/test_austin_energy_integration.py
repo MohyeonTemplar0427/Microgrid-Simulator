@@ -19,14 +19,15 @@ from tools.run_regional_validation import case_request, expected_scenarios, sele
 UTILITY = "austin_energy"
 
 
-def example(kind, start="2026-10-01", end="2026-10-31"):
-    return case_request(UTILITY, kind, "custom", start_date=start, end_date=end)
+def example(kind, start="2026-10-01", end="2026-10-31", plan=None):
+    return case_request(UTILITY, kind, "custom", start_date=start, end_date=end, plan=plan)
 
 
 def test_form_preserves_municipal_account_and_eligibility():
-    assert selected_cases([UTILITY]) == [(UTILITY, "residential", "RES"), (UTILITY, "commercial", "SV1")]
-    for kind, code in (("residential", "RES"), ("commercial", "SV1")):
-        request = example(kind)
+    assert selected_cases([UTILITY]) == [(UTILITY, "residential", "RES"), (UTILITY, "commercial", "SV1"),
+                                        (UTILITY, "commercial", "SV2")]
+    for kind, code in (("residential", "RES"), ("commercial", "SV1"), ("commercial", "SV2")):
+        request = example(kind, plan=code)
         restored = browser_request(request)
         assert restored["account"] == request["account"]
         assert restored["billing_cycles"] == request["billing_cycles"]
@@ -92,9 +93,10 @@ def test_declared_ordinary_meter_cannot_hide_pv_or_retail_supplier():
         optimize_cycle(inputs, UTILITY, cycle_account(request["account"], cycle), equipment=equipment)
 
 
-def test_worker_preserves_tariff_change_and_saved_tables(service):
+@pytest.mark.parametrize("plan,customers", [("SV1", [38.23, 40.14]), ("SV2", [60.08, 63.08])])
+def test_worker_preserves_tariff_change_and_saved_tables(service, plan, customers):
     _, call, headers = service
-    request = browser_request(example("commercial", "2026-09-01", "2026-10-31"))
+    request = browser_request(example("commercial", "2026-09-01", "2026-10-31", plan=plan))
     job = call("/api/v1/regional/studies", request, headers)
     study = wait_for_study(call, job["id"])
     assert study["status"] == "completed", study.get("error")
@@ -105,13 +107,16 @@ def test_worker_preserves_tariff_change_and_saved_tables(service):
     replay, = result["ac_validation"]["scenarios"]
     assert replay["checked_intervals"] == replay["passed_intervals"] == 61 * 96
     september, october = result["billing"]["grid_only"]
-    assert sorted(bill["lines"]["customer"] for bill in (september, october)) == [38.23, 40.14]
+    assert sorted(bill["lines"]["customer"] for bill in (september, october)) == customers
     assert all(bill["export_kwh"] == 0 and bill["rate_sources"] for bill in (september, october))
+    if plan == "SV2":
+        assert all(b["metrics"]["billed_demand_kw"] > 10 and b["lines"]["demand"] > 0
+                   and b["metrics"]["peak_power_factor"] == .95 for b in (september, october))
     with ZipFile(BytesIO(call(path + "/tables.zip"))) as zipped:
         assert json.loads(zipped.read("result-manifest.json")) == result
         for table in result["tables"]:
             name = table["id"] + ".csv"
             assert zipped.read(name) == call(path + "/tables/" + name)
-    call(path + "/save", {"name": "Austin SV1 tariff change"}, headers)
+    call(path + "/save", {"name": f"Austin {plan} tariff change"}, headers)
     assert call(path)["saved"]
     assert browser_request(call(path + "/request.json")) == request

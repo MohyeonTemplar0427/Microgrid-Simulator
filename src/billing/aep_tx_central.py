@@ -6,6 +6,8 @@ from functools import lru_cache
 
 import numpy as np
 
+from .texas_business import BusinessPlans, CENTRAL
+from .aep_tx_central_business_retail import AMBIT_CENTRAL_OFFERS
 from .aep_tx_central_delivery import delivery_rates
 from .aep_tx_central_nec import VARIABLE_OFFERS
 from .texas_retail import calendar_cycle, coverage_windows, has_reference, iso_date
@@ -35,6 +37,9 @@ DER_LABEL = (
     "NEC confirmed ordinary import billing, with no standby, self-generation rider charges, "
     "aggregation or buyback for the specified equipment."
 )
+
+
+BUSINESS = BusinessPlans(CENTRAL, AMBIT_CENTRAL_OFFERS, EXCLUSIONS)
 
 
 def _schedule(plan):
@@ -88,6 +93,8 @@ def _delivery_months(plan):
 
 
 def account_fields(plan):
+    if BUSINESS.supports(plan):
+        return BUSINESS.fields()
     small = _schedule(plan) == "secondary_le_10_kw"
     fields = [dict(name=key, type="boolean", label=label) for key, label in FLAGS.items()]
     fields.extend(
@@ -188,10 +195,12 @@ def catalog():
                 ),
             )
         )
-    return plans
+    return plans + BUSINESS.catalog()
 
 
 def defaults(plan_id=RES):
+    if BUSINESS.supports(plan_id):
+        return BUSINESS.defaults(plan_id)
     plan = RES if plan_id is None else plan_id
     _schedule(plan)
     months = _supported_months(plan)
@@ -228,6 +237,8 @@ def defaults(plan_id=RES):
 
 
 def hypothetical_defaults(plan_id=RES, *, day=None, end_day=None):
+    if BUSINESS.supports(plan_id):
+        return BUSINESS.hypothetical_defaults(plan_id, day=day, end_day=end_day)
     a = defaults(plan_id)
     first = iso_date(day or a["billing_month"], "service month")
     last = first.replace(day=monthrange(first.year, first.month)[1])
@@ -293,6 +304,8 @@ def _demand_record(a, first):
 
 
 def validate_account(a, index, equipment=None):
+    if isinstance(a, dict) and BUSINESS.supports(a.get("tariff")):
+        return BUSINESS.validate_account(a, index, equipment)
     if not isinstance(a, dict):
         raise ValueError("Supply the AEP Texas Central account.")
     plan = a.get("tariff")
@@ -339,6 +352,8 @@ def validate_account(a, index, equipment=None):
 
 
 def validate_native_load(a, load):
+    if BUSINESS.supports(a.get("tariff")):
+        return BUSINESS.validate_native_load(a, load)
     v = np.asarray(load, dtype=float)
     if not v.size or not np.isfinite(v).all() or np.min(v) < 0:
         raise ValueError("AEP Texas Central requires complete finite nonnegative intervals.")
@@ -347,6 +362,8 @@ def validate_native_load(a, load):
 
 
 def validate_state(account, index, state=None, equipment=None):
+    if BUSINESS.supports(account.get("tariff")):
+        return BUSINESS.validate_state(account, index, state, equipment)
     if state not in (None, {}):
         raise ValueError("AEP Texas Central non-export service has no carried credits or demand state.")
 
@@ -358,6 +375,8 @@ def validate_dispatch_inputs(account, native_load, *, export_enabled, grid_charg
 
 
 def charge_lines(index, imports, exports, account, *, math, state=None):
+    if BUSINESS.supports(account.get("tariff")):
+        return BUSINESS.charge_lines(index, imports, exports, account, math=math, state=state)
     validate_state(account, index, state)
     first, last, bill = calendar_cycle(account, index, "AEP Texas Central")
     plan = account["tariff"]

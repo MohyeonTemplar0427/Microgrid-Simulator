@@ -41,6 +41,11 @@ def optimize_cycle(inputs,utility,account,battery=None,*,state=None,wear=0.,incl
     equipment=equipment or {"pv":bool(pv.max()>0),"battery":b is not None,
                             "pv_ac_kw":float(pv.max()),"battery_kw":b.max_discharge_kw if b else 0.}
     module=adapter(utility)
+    business = getattr(module, "BUSINESS", None)
+    if business is not None and isinstance(account, dict) and business.supports(account.get("tariff")):
+        module = business
+        if equipment.get("battery") and b is None:
+            raise ValueError("Ambit demand service requires grid-only equipment.")
     if hasattr(module, "validate_dispatch_inputs"):
         has_battery = b is not None or (utility in ("pedernales_electric_texas", "coserv_texas") and bool(equipment.get("battery")))
         equipment = {**equipment, "pv": bool(equipment.get("pv") or pv.any()), "battery": has_battery}

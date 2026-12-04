@@ -207,7 +207,7 @@ def test_sv1_average_prior_summer_and_january_assignment():
 
 def test_catalog_limits_and_solar_storage_rejection():
     plans = ae.catalog()
-    assert {p["id"] for p in plans} == {"RES", "SV1"}
+    assert {p["id"] for p in plans} == {"RES", "SV1", "SV2"}
     for plan in plans:
         assert plan["equipment_modes"] == ["grid_only"] and plan["solar_modes"] == []
         assert plan["coverage"] == [{"start": "2025-01-01", "end": "2026-11-30"}]

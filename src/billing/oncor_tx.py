@@ -11,7 +11,7 @@ from .texas_retail import (calendar_cycle, coverage_windows as _coverage, fixed_
 from .oncor_tx_commercial import COMMERCIAL_OFFERS, NEC_COMMERCIAL_RATES
 from .oncor_tx_delivery import delivery_rates
 from .oncor_tx_residential import NEC_RESIDENTIAL_RATES, RESIDENTIAL_OFFERS
-from .oncor_tx_secondary import secondary_rates
+from .oncor_tx_secondary import distribution_rate, secondary_rates
 
 UTILITY = "oncor_texas"
 TIMEZONE = "America/Chicago"
@@ -120,6 +120,9 @@ def account_fields(plan):
             dict(name="prior_ncp_kw", type="number_array", label="Previous 11 monthly 15-minute peak demands in kW, oldest first"),
             dict(name="history_through_month", label="First day of the last documented month before the study (YYYY-MM-01)"),
             dict(name="demand_scope_confirmed", label="Oncor-assigned standard 15-minute NCP billing. No 4CP billing or past peak of 700 kW or more, power-factor adjustment, seasonal agriculture, or special demand treatment"),
+            dict(name="annual_load_factors", label='For peaks above 20 kW, Oncor-assigned annual load factor by billing year, as a fraction, e.g. {"2025":0.18,"2026":0.40}'),
+            dict(name="load_factor_source", label="Oncor records for each supplied annual factor, based on the prior year ending with the December bill"),
+            dict(name="prior_max_kw", label="For peaks above 20 kW, documented maximum kW in the 12 months used to qualify the premises for the signed Ambit contract"),
         ])
     if plan in FIXED:
         fields.extend([dict(name="contract_start", label="Documented effective service start for this signed fixed-price contract"),
@@ -144,7 +147,7 @@ def catalog():
             offer = FIXED[plan]
             label = f"{offer['product']} · {offer['label_date']}"
             if commercial:
-                label += " · secondary >10 kW (through 20 kW)" if schedule == DEMAND else " · secondary ≤10 kW"
+                label += " · secondary >10 to <50 kW" if schedule == DEMAND else " · secondary ≤10 kW"
         else:
             label = f"NEC Co-op Energy · {'small commercial' if commercial else 'residential'} variable"
         months = _months(plan)
@@ -157,10 +160,10 @@ def catalog():
             customer_class="commercial" if commercial else "residential",
             status="supported" if months else "unsupported", billing_supported=bool(months),
             dispatch_supported=bool(months), coverage=_coverage(months), account_fields=account_fields(plan),
-            interval_minutes=[15], voltage="secondary", representative_peak_kw=15 if schedule == DEMAND else 5 if commercial else 3,
+            interval_minutes=[15], voltage="secondary", representative_peak_kw=30 if schedule == DEMAND else 5 if commercial else 3,
             equipment_modes=(["grid_only"] if fixed else ["grid_only", "pv_only", "pv_battery"]) if months else [],
             solar_modes=["non_export"] if not fixed else [], supply_arrangements=[supplier], sources=sources,
-            eligibility=("Established single-phase Oncor demand meter, documented 11-month NCP history with maximum above 10 and at most 20 kW, and current peak at most 20 kW."
+            eligibility=("Established single-phase Oncor demand meter with an 11-month peak above 10 kW. Current and historical peaks must be below 50 kW. Peaks above 20 kW require an evidenced Oncor annual load factor and signed Ambit demand qualification."
                          if schedule == DEMAND else "Established single-phase small secondary Oncor assignment and documented non-demand retail enrollment."
                          if commercial else "Individually metered permanent dwelling on ordinary Oncor residential service."),
             limitations=["Coverage shown uses a final-day REP bill. NEC prices follow the actual bill date. Fixed ranges illustrate activation on the EFL issue date. Actual eligibility follows the signed contract and first TDU meter read.",
@@ -192,7 +195,8 @@ def defaults(plan_id="NEC-RES"):
     if _schedule(plan_id) == "secondary_le_10_kw":
         a["prior_max_kw"] = None
     if _schedule(plan_id) == DEMAND:
-        a.update(prior_ncp_kw=[], history_through_month="", demand_scope_confirmed=False)
+        a.update(prior_ncp_kw=[], history_through_month="", demand_scope_confirmed=False,
+                 annual_load_factors={}, load_factor_source="", prior_max_kw=None)
     if plan_id in COMMERCIAL_OFFERS:
         a["small_business_contract_confirmed"] = False
     return a
@@ -225,7 +229,9 @@ def hypothetical_defaults(plan_id="NEC-RES", *, day=None):
     if _schedule(plan_id) == "secondary_le_10_kw":
         a["prior_max_kw"] = 7.0
     if _schedule(plan_id) == DEMAND:
-        a.update(prior_ncp_kw=[18.] * 11, history_through_month=_previous_month(first), demand_scope_confirmed=True)
+        a.update(prior_ncp_kw=[45.] * 11, history_through_month=_previous_month(first), demand_scope_confirmed=True,
+                 annual_load_factors={"2025": .18, "2026": .40}, prior_max_kw=45.,
+                 load_factor_source="Illustrative Oncor assignment based on the billing year ending the previous December.")
     if plan_id in COMMERCIAL_OFFERS:
         a["small_business_contract_confirmed"] = True
     return a
@@ -261,8 +267,10 @@ def validate_account(a, index, equipment=None):
         peak = a.get("prior_max_kw")
         if type(peak) not in (int, float) or not 0 <= peak <= 10 or (plan == "NEC-SMALL" and peak == 10):
             raise ValueError("Document prior maximum demand within this small-secondary contract's verified range.")
-    if _schedule(plan) == DEMAND and a.get("demand_scope_confirmed") is not True:
-        raise ValueError("Confirm ordinary Oncor NCP demand billing and the absence of special demand adjustments.")
+    if _schedule(plan) == DEMAND:
+        if a.get("demand_scope_confirmed") is not True:
+            raise ValueError("Confirm ordinary Oncor NCP demand billing and the absence of special demand adjustments.")
+        _annual_load_factor(a, first.year)
     if plan in FIXED:
         if offer.get("enrollment_confirmation") and a.get("retail_enrollment_confirmed") is not True:
             raise ValueError("Document the enrollment conditions for this specific retail offer.")
@@ -284,6 +292,19 @@ def validate_account(a, index, equipment=None):
             raise ValueError("DER requires NEC ordinary import billing, active Oncor approval and non-export PV with optional PV-only battery charging.")
 
 
+def _annual_load_factor(account, year):
+    by_year = account.get("annual_load_factors", {})
+    if by_year == {}:
+        return None  # Previously saved accounts in the through-20-kW scope.
+    factor = by_year.get(str(year)) if isinstance(by_year, dict) else None
+    qualification = account.get("prior_max_kw")
+    if (type(factor) not in (int, float) or not 0 <= factor <= 1
+            or not _reference(account, "load_factor_source")
+            or type(qualification) not in (int, float) or not 0 <= qualification < 50):
+        raise ValueError("Document the Oncor load factor for this billing year and the signed Ambit contract's prior 12-month peak below 50 kW.")
+    return factor
+
+
 def validate_native_load(a, load):
     v = np.asarray(load, dtype=float)
     if not v.size or not np.isfinite(v).all() or v.min() < 0:
@@ -294,8 +315,11 @@ def validate_native_load(a, load):
         raise ValueError("The native small-commercial study peak must stay below 10 kW.")
     if _schedule(a["tariff"]) == "secondary_le_10_kw" and v.max() > 10:
         raise ValueError("The small-secondary study peak must stay at or below 10 kW.")
-    if _schedule(a["tariff"]) == DEMAND and v.max() > 20:
-        raise ValueError("This secondary demand study supports peaks through 20 kW.")
+    if _schedule(a["tariff"]) == DEMAND:
+        if v.max() >= 50:
+            raise ValueError("This small-commercial contract requires peak demand below 50 kW.")
+        if v.max() > 20 and not a.get("annual_load_factors"):
+            raise ValueError("Document the annual Oncor load factor to model peaks above 20 kW.")
 
 
 def _demand_history(account, index, state):
@@ -308,8 +332,11 @@ def _demand_history(account, index, state):
         raise ValueError("Oncor demand history must end in the month immediately before this cycle.")
     values = evidence.get("prior_ncp_kw")
     if (not isinstance(values, list) or len(values) != 11 or
-            any(type(x) not in (int, float) or not 0 <= x <= 20 for x in values) or max(values) <= 10):
-        raise ValueError("Enter 11 monthly NCPs in order with a maximum greater than 10 kW and at most 20 kW.")
+            any(type(x) not in (int, float) or not 0 <= x < 50 for x in values) or max(values) <= 10):
+        raise ValueError("Enter 11 monthly NCPs in order with a maximum above 10 kW and below 50 kW.")
+    factor = _annual_load_factor(account, index[0].year)
+    if max(values) > 20 and factor is None:
+        raise ValueError("Document the annual Oncor load factor for the history above 20 kW.")
     return values
 
 
@@ -328,7 +355,8 @@ def charge_lines(index, imports, exports, account, *, math, state=None):
     if math.convex:
         math.constraints.extend([imports >= 0, exports == 0])
         if schedule != "residential":
-            math.constraints.append(imports <= (20 if schedule == DEMAND else 10))
+            ceiling = 50 if account.get("annual_load_factors") else 20
+            math.constraints.append(imports <= (ceiling if schedule == DEMAND else 10))
     elif np.max(np.abs(exports)) > 1e-5:
         raise ValueError("Oncor retail plans require zero export.")
     if not math.convex:
@@ -344,6 +372,8 @@ def charge_lines(index, imports, exports, account, *, math, state=None):
         if math.convex and not imports.is_constant():
             raise ValueError("This fixed contract requires known grid-only imports for its usage fee.")
         readings = imports.value if math.convex else imports
+        if math.convex:
+            validate_native_load(account, readings)
         volume = sum(Decimal(str(v)) for v in readings) * Decimal(".25")
         lines["rep_low_usage_fee"] = coefficient(offer["usage_fee_usd"]) if volume < offer["usage_fee_below_kwh"] else coefficient("0")
     lines.update({"oncor_" + k: coefficient(v) for k, v in delivery.monthly.items()})
@@ -357,11 +387,25 @@ def charge_lines(index, imports, exports, account, *, math, state=None):
             peak = Decimal(str(peak))
             ratchet = max(peak, Decimal(".8") * Decimal(str(max(history))))
             next_state = dict(prior_ncp_kw=history[1:] + [float(peak)], history_through_month=first.isoformat(), tariff=account["tariff"])
+        factor = _annual_load_factor(account, first.year)
+        dist_kw = ratchet if max(history) > 20 and factor > .25 else peak
+        actual_kw = float(np.max(imports.value if math.convex else imports))
+        rate = distribution_rate(delivery, actual_kw, factor)
+        tcrf = delivery.per_ncp_kw["transmission_cost_recovery"]
+        surcharge = delivery.per_ncp_kw["interim_surcharge"]
+        lines["oncor_transmission_cost_recovery"] = peak * coefficient(tcrf)
+        lines["oncor_distribution_system_charge"] = dist_kw * coefficient(rate)
+        lines["oncor_interim_surcharge"] = dist_kw * coefficient(surcharge)
+        if not math.convex:
             demand_metrics = dict(prior_11_month_ncp_max_kw=max(history), measured_ncp_kw=float(peak), rider_billing_kw=float(ratchet),
-                                  oncor_usd_per_ncp_kw=float(sum(delivery.per_ncp_kw.values())),
+                                  distribution_billing_kw=float(dist_kw), distribution_usd_per_kw=float(rate),
+                                  transmission_usd_per_kw=float(tcrf), interim_surcharge_usd_per_kw=float(surcharge),
                                   oncor_usd_per_ratchet_kw=float(sum(delivery.per_ratchet_kw.values())))
-        for quantity, factors in ((peak, delivery.per_ncp_kw), (ratchet, delivery.per_ratchet_kw)):
-            lines.update({"oncor_" + k: quantity * coefficient(v) for k, v in factors.items()})
+            if dist_kw == peak:
+                demand_metrics["oncor_usd_per_ncp_kw"] = float(tcrf + rate + surcharge)
+            if factor is not None:
+                demand_metrics["annual_load_factor"] = factor
+        lines.update({"oncor_" + k: ratchet * coefficient(v) for k, v in delivery.per_ratchet_kw.items()})
     complete = account["tax_treatment"] == "unincorporated_state_only"
     if complete:
         # Comptroller 96-1309 excludes separately listed NDC. TC and SBF do not apply.

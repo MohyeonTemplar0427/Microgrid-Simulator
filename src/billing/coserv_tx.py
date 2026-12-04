@@ -82,7 +82,7 @@ def catalog():
         status="supported", billing_supported=True, dispatch_supported=True, retail_supplier=SUPPLIER,
         supply_arrangements=[SUPPLIER], account_fields=account_fields(code), coverage=windows, bill_date_coverage=bill_windows,
         interval_minutes=[15], equipment_modes=["grid_only"], solar_modes=[], voltage="secondary",
-        representative_peak_kw=3 if code == RES else 6,
+        representative_peak_kw=3 if code == RES else 18,
         eligibility=("CoServ-assigned single- or multifamily domestic service on one meter." if code == RES else
                      "CoServ-assigned ordinary commercial service with maximum 15-minute demand strictly below 35 kW."),
         limitations=["Grid-only, ordinary complete calendar service cycles. Confirm the billing month for PCRF and SCRF. "

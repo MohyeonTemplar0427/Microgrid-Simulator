@@ -15,6 +15,10 @@ def test_coverage_is_complete_service_months_as_of_verification():
 
 @pytest.mark.parametrize("plan,month,fixed,delivery,power", [
     ("RFR", "2025-02", "22.50", ".028405", ".058500"),
+    ("SP3", "2025-02", "37.50", ".021977", ".058500"),
+    ("SP3", "2025-03", "57.50", ".026506", ".061900"),
+    ("SP3", "2026-02", "57.50", ".026506", ".061900"),
+    ("SP3", "2026-03", "57.50", ".026506", ".065900"),
     ("SP1", "2025-02", "37.50", ".021977", ".058500"),
     ("RFR", "2025-03", "32.50", ".022546", ".061900"),
     ("SP1", "2025-03", "37.50", ".007849", ".061900"),
@@ -41,7 +45,7 @@ def test_both_march_board_revisions(plan, month, fixed, delivery, power):
 def test_shared_transmission_rate_and_source_each_service_month(through, months, factor, source):
     end = MONTHS.index(through) + 1
     for month in MONTHS[end - months:end]:
-        for plan in ("RFR", "SP1"):
+        for plan in ("RFR", "SP1", "SP3"):
             row = rates_for_month(month, plan)
             assert row.tcos == Decimal(factor)
             assert any(source in url for url in row.sources)
@@ -53,7 +57,7 @@ def test_reject_unverified_incomplete_or_ambiguous_month(month):
         rates_for_month(month, "RFR")
 
 
-@pytest.mark.parametrize("plan", [None, "rfr", "SP3", "TOU", "RES"])
+@pytest.mark.parametrize("plan", [None, "rfr", "SP-3PH-TOU", "TOU", "RES"])
 def test_require_verified_flat_schedule(plan):
     with pytest.raises(ValueError, match="flat service"):
         rates_for_month("2025-01", plan)

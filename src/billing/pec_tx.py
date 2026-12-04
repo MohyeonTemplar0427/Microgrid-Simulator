@@ -12,8 +12,8 @@ from .texas_retail import calendar_cycle, coverage_windows, has_reference, iso_d
 
 UTILITY = "pedernales_electric_texas"
 SUPPLIER = "Pedernales Electric Cooperative"
-RES, SMALL = "RFR", "SP1"
-PLAN_NAMES = {RES: "Residential, Farm and Ranch", SMALL: "Single-phase Small Power"}
+RES, SMALL, THREE_PHASE = "RFR", "SP1", "SP3"
+PLAN_NAMES = {RES: "Residential, Farm and Ranch", SMALL: "Single-phase Small Power", THREE_PHASE: "Three-phase Small Power"}
 TARIFF = "https://mypec.com/wp-content/uploads/tariff/Tariff_and_Business_Rules.pdf"
 SAMPLE = "https://mypec.com/wp-content/uploads/2023/11/PEC-FIXED-SAMPLE-BILL-2025-10.pdf#page=2"
 EXCLUSIONS = ("municipal_franchise_fee", "state_and_local_sales_tax", "capital_credit_retirements",
@@ -21,7 +21,7 @@ EXCLUSIONS = ("municipal_franchise_fee", "state_and_local_sales_tax", "capital_c
 RFR_USES = ("private_dwelling", "multifamily_dwelling", "small_scale_agriculture")
 FLAGS = {
     "eligibility_confirmed": "PEC assigned this meter to the selected flat rate for the documented dates.",
-    "ordinary_service_confirmed": "One established single-phase secondary meter, ordinary service, no DER, optional rate or rider.",
+    "ordinary_service_confirmed": "One established secondary meter of the selected phase, ordinary service, no DER, optional rate or rider.",
     "cycle_confirmed": "One full calendar meter cycle, one availability charge, no proration, correction or estimated read.",
     "subtotal_scope_confirmed": "Calculate the recurring PEC charges before taxes, franchise fees and individual adjustments.",
 }
@@ -29,7 +29,7 @@ FLAGS = {
 
 def _plan(code):
     if not isinstance(code, str) or code not in PLAN_NAMES:
-        raise ValueError("Select PEC Residential, Farm and Ranch (RFR) or single-phase Small Power (SP1).")
+        raise ValueError("Select PEC Residential, Farm and Ranch (RFR) or Small Power (SP1 single-phase, SP3 three-phase).")
     return code
 
 
@@ -65,7 +65,7 @@ def account_fields(code=RES):
             dict(name="history_source", label="Meter or PEC bill reference for the opening monthly hourly maxima"),
             dict(name="sp1_class_record", choices=["unconfirmed", "continuously_small_power", "returned_to_small_power",
                                                   "large_power"], label="PEC classification history"),
-            dict(name="retained_class_sources", label="PEC confirmation of continued SP1 by affected YYYY-MM after any 50 kW peak"),
+            dict(name="retained_class_sources", label="PEC confirmation of continued Small Power by affected YYYY-MM after any 50 kW peak"),
             dict(name="large_power_start_date", label="Effective date of last Large Power reclassification, if returned"),
             dict(name="small_power_return_date", label="Effective date of PEC's return to Small Power, if returned"),
             dict(name="return_source", label="PEC's notice returning the meter to Small Power"),
@@ -82,9 +82,9 @@ def catalog():
         status="supported", billing_supported=True, dispatch_supported=True, retail_supplier=SUPPLIER,
         supply_arrangements=[SUPPLIER], account_fields=account_fields(code), coverage=windows,
         interval_minutes=[15], equipment_modes=["grid_only"], solar_modes=[], voltage="secondary",
-        representative_peak_kw=3 if code == RES else 6,
+        representative_peak_kw={RES: 3, SMALL: 18, THREE_PHASE: 24}[code],
         eligibility=("PEC-assigned private or multifamily dwelling or small-scale agricultural service."
-                     if code == RES else "PEC-assigned single-phase commercial service with rolling 12-month "
+                     if code == RES else "PEC-assigned commercial service of the selected phase with rolling 12-month "
                      "average of maximum hourly demands below 50 kW. A peak of 50 kW or more requires PEC class evidence."),
         limitations=["One ordinary grid-only meter on a complete calendar cycle. Recurring charges before franchise fees, "
                      "taxes, capital credits and account adjustments."],
@@ -96,7 +96,8 @@ def defaults(plan_id=RES):
     code = _plan(plan_id)
     first, last = _dates("2025-06")
     a = dict(tariff=code, supply=SUPPLIER, locality="pec_certified_service_area", export_mode="none",
-             voltage="secondary", phase="single", voltage_v=240, meter_count=1, rate_evidence_mode="verified",
+             voltage="secondary", phase="three" if code == THREE_PHASE else "single",
+             voltage_v=480 if code == THREE_PHASE else 240, meter_count=1, rate_evidence_mode="verified",
              tax_treatment="recurring_subtotal", opening_credit_usd=0., opening_credit_kwh=0.,
              billing_month=first.isoformat(), bill_date=last.isoformat(), cycle_kind="regular", cycle_source="",
              assignment_from="", assignment_through="", assignment_source="", premises_use="unconfirmed",
@@ -126,9 +127,10 @@ def hypothetical_defaults(plan_id=RES, *, day=None, end_day=None):
     if a["tariff"] == RES:
         a["billing_credits_confirmed"] = True
     else:
+        peak = 24 if a["tariff"] == THREE_PHASE else 6
         a.update(meter_hours_confirmed=True, sp1_class_record="continuously_small_power",
-                 opening_hourly_peaks_kw=dict.fromkeys(_prior_months(first.strftime("%Y-%m")), 6.),
-                 history_source="Hypothetical 6 kW maximum hourly interval in each preceding meter month.")
+                 opening_hourly_peaks_kw=dict.fromkeys(_prior_months(first.strftime("%Y-%m")), float(peak)),
+                 history_source=f"Hypothetical {peak} kW maximum hourly interval in each preceding meter month.")
     return a
 
 
@@ -166,15 +168,16 @@ def validate_account(a, index, equipment=None):
     if not isinstance(a, dict):
         raise ValueError("Supply a PEC meter and dated account assignment.")
     code = _plan(a.get("tariff"))
-    required = dict(supply=SUPPLIER, locality="pec_certified_service_area", voltage="secondary", phase="single",
+    required = dict(supply=SUPPLIER, locality="pec_certified_service_area", voltage="secondary",
+                    phase="three" if code == THREE_PHASE else "single",
                     meter_count=1, rate_evidence_mode="verified", tax_treatment="recurring_subtotal", export_mode="none",
                     opening_credit_usd=0, opening_credit_kwh=0)
     if (any(a.get(k) != v or isinstance(a.get(k), bool) for k, v in required.items())
             or any(a.get(k) is not True for k in FLAGS)
             or not all(has_reference(a, k) for k in ("assignment_source", "cycle_source"))
             or a.get("provisional_assumptions_accepted", False) is not False
-            or type(a.get("voltage_v")) not in (int, float) or a["voltage_v"] != 240):
-        raise ValueError("Confirm one ordinary PEC single-phase 240 V grid-only meter, assigned flat rate and recurring subtotal.")
+            or type(a.get("voltage_v")) not in (int, float) or a["voltage_v"] != (480 if code == THREE_PHASE else 240)):
+        raise ValueError("Confirm one ordinary PEC grid-only meter with the selected service phase and voltage, assigned flat rate and recurring subtotal.")
     if equipment and (equipment.get("pv") or equipment.get("battery")
                       or any(equipment.get(k, 0) != 0 for k in ("pv_ac_kw", "pv_dc_kw", "battery_kw", "battery_kwh"))):
         raise ValueError("PEC grid-only billing excludes PV, storage, parallel operation and exports.")
@@ -190,7 +193,7 @@ def validate_account(a, index, equipment=None):
         if (a.get("premises_use") != "commercial" or a.get("meter_hours_confirmed") is not True
                 or not has_reference(a, "history_source") or type(a.get("retained_class_sources")) is not dict
                 or a.get("ebilling_credit", False) is not False or a.get("edraft_credit", False) is not False):
-            raise ValueError("Document a single-phase PEC commercial site and its maximum hourly demand history.")
+            raise ValueError("Document a PEC commercial site and its maximum hourly demand history.")
         _classification(a, first)
 
 
@@ -224,7 +227,7 @@ def _history(a, month, state):
 
 
 def validate_state(a, index, state=None, equipment=None):
-    if a["tariff"] == SMALL:
+    if a["tariff"] in (SMALL, THREE_PHASE):
         _history(a, pd.Timestamp(index[0]).strftime("%Y-%m"), state)
     elif state not in (None, {}):
         raise ValueError("PEC RFR grid-only service cannot carry a bank or demand history.")

@@ -1,5 +1,7 @@
 # CPS Energy electricity studies in San Antonio
 
+The 18 kW PL case and its independent October 2025 bill reconciliation are recorded in the eight-utility validation report. [ERCOT commercial coverage](ERCOT_Commercial_Demand.md)
+
 Select **CPS Energy · San Antonio** and the account’s assigned Residential Electric (RE) or General Service (PL) rate. CPS provides bundled retail electricity and distribution service. The local browser shows ERCOT as the grid operator and leaves the wholesale pricing location unassigned. Results itemize recurring electric charges before taxes, separate assessments and city services. [CPS rate schedules](https://www.cpsenergy.com/content/corporate/en/about-us/who-we-are/rates.html)
 
 ## Rate plans

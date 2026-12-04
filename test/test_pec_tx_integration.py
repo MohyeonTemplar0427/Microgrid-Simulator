@@ -19,14 +19,15 @@ from tools.run_regional_validation import case_request, expected_scenarios, sele
 UTILITY = "pedernales_electric_texas"
 
 
-def example(kind, start="2026-02-01", end="2026-03-31"):
-    return case_request(UTILITY, kind, "custom", start_date=start, end_date=end)
+def example(kind, start="2026-02-01", end="2026-03-31", *, plan=None):
+    return case_request(UTILITY, kind, "custom", start_date=start, end_date=end, plan=plan)
 
 
 def test_pec_form_and_catalog_preserve_account_facts():
-    assert selected_cases([UTILITY]) == [(UTILITY, "residential", "RFR"), (UTILITY, "commercial", "SP1")]
-    for kind, code in (("residential", "RFR"), ("commercial", "SP1")):
-        request = example(kind)
+    assert selected_cases([UTILITY]) == [
+        (UTILITY, "residential", "RFR"), (UTILITY, "commercial", "SP1"), (UTILITY, "commercial", "SP3")]
+    for kind, code in (("residential", "RFR"), ("commercial", "SP1"), ("commercial", "SP3")):
+        request = example(kind, plan=code)
         restored = browser_request(request)
         assert restored["account"] == request["account"]
         assert restored["billing_cycles"] == request["billing_cycles"]
@@ -60,9 +61,10 @@ def test_reject_changed_account_rates_history_and_der():
         optimize_cycle(inputs, UTILITY, cycle_account(request["account"], cycle), equipment=equipment)
 
 
-def test_queued_small_power_history_and_rate_change(service):
+@pytest.mark.parametrize("plan", ["SP1", "SP3"])
+def test_queued_small_power_history_and_rate_change(service, plan):
     _, call, headers = service
-    request = browser_request(example("commercial"))
+    request = browser_request(example("commercial", plan=plan))
     job = call("/api/v1/regional/studies", request, headers)
     study = wait_for_study(call, job["id"])
     assert study["status"] == "completed", study.get("error")
@@ -75,6 +77,7 @@ def test_queued_small_power_history_and_rate_change(service):
         assert bill["unrounded_lines"]["flat_base_power"] / bill["import_kwh"] == pytest.approx(rate)
         assert bill["export_kwh"] == 0 and bill["rate_sources"]
     assert mar["next_state"]["monthly_hourly_peaks_kw"]["2026-02"] == feb["metrics"]["current_peak_kw"]
+    assert feb["lines"]["service_availability"] == (57.50 if plan == "SP3" else 37.50)
     assert result["ac_validation"]["status"] == "completed"
     replay, = result["ac_validation"]["scenarios"]
     assert replay["checked_intervals"] == replay["passed_intervals"] == 59 * 96 - 4
@@ -89,8 +92,9 @@ def test_queued_small_power_history_and_rate_change(service):
     assert browser_request(call(path + "/request.json")) == request
 
 
-def test_small_power_preflight_checks_each_month_with_a_peak_in_its_history():
-    request = example("commercial")
+@pytest.mark.parametrize("plan", ["SP1", "SP3"])
+def test_small_power_preflight_checks_each_month_with_a_peak_in_its_history(plan):
+    request = example("commercial", plan=plan)
     request["account"]["opening_hourly_peaks_kw"]["2026-01"] = 50
     request["account"]["retained_class_sources"] = {"2026-02": "Hypothetical February PEC assignment"}
     with pytest.raises(ValueError, match="2026-03"):

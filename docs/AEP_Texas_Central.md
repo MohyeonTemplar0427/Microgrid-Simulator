@@ -1,5 +1,7 @@
 # AEP Texas Central and NEC Co-op Energy
 
+The later commercial expansion adds Ambit demand-billed secondary contracts above 10 kW. [ERCOT commercial coverage](ERCOT_Commercial_Demand.md)
+
 Select **AEP Texas · Central Division** in Electricity service. The residential choice pairs §6.1.1.1.1 with NEC's residential non-demand variable plan. The commercial choice pairs §6.1.1.1.2 with NEC's single-phase small-commercial variable plan. Both charge $7.50 per month for supply plus NEC's applicable price per imported kWh. The bill separately itemizes AEP's delivery charges and credits. Each result identifies Texas, ERCOT, the delivery utility, the retailer, the dated tariff sources and the retail Electricity Facts Label (EFL) hash. [AEP rate schedules](https://www.aeptexas.com/company/about/rates/) · [NEC retail chronology and price examples](AEP_Texas_Central_Retail.md)
 
 ## Account and dates

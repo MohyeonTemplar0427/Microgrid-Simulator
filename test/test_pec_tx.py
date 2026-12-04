@@ -30,6 +30,9 @@ def bill(a, idx, meter, *, state=None):
     ("2026-02", "SP1", 37.50, 7.85, 61.90, 19.93),
     ("2026-03", "RFR", 32.50, 22.55, 65.90, 19.93),
     ("2026-03", "SP1", 37.50, 7.85, 65.90, 19.93),
+    ("2025-02", "SP3", 37.50, 21.98, 58.50, 23.64),
+    ("2025-03", "SP3", 57.50, 26.51, 61.90, 23.64),
+    ("2026-03", "SP3", 57.50, 26.51, 65.90, 19.93),
     ("2026-10", "RFR", 32.50, 22.55, 65.90, 20.69),
 ])
 def test_independently_rebilled_1000_kwh(month, code, fixed, delivery, base, tcos):
@@ -47,6 +50,7 @@ def test_independently_rebilled_1000_kwh(month, code, fixed, delivery, base, tco
 
 @pytest.mark.parametrize("code,year,before,after", [
     ("RFR", 2025, 160.70, 167.62), ("SP1", 2025, 167.66, 154.25),
+    ("SP3", 2025, 167.66, 197.57), ("SP3", 2026, 192.92, 197.92),
     ("RFR", 2026, 162.97, 167.97), ("SP1", 2026, 149.60, 154.60),
 ])
 def test_march_change_at_1250_kwh_with_posted_line_rounding(code, year, before, after):
@@ -70,7 +74,7 @@ def test_residential_fixed_charge_and_bank_paperless_credits_at_zero_usage(paper
     assert r["next_state"] == {}
 
 
-@pytest.mark.parametrize("code", ["RFR", "SP1"])
+@pytest.mark.parametrize("code", ["RFR", "SP1", "SP3"])
 def test_symbolic_fixed_meter_equals_numeric_lines_and_state(code):
     a, idx = case(code, "2025-02")
     meter = np.zeros(len(idx))
@@ -124,8 +128,9 @@ def test_service_and_bill_date_limits(month, date):
         pec.validate_account(a, idx)
 
 
-def test_sp1_hourly_demand_and_discretionary_50_kw_review():
-    a, idx = case("SP1")
+@pytest.mark.parametrize("code", ["SP1", "SP3"])
+def test_small_power_hourly_demand_and_discretionary_50_kw_review(code):
+    a, idx = case(code)
     meter = np.zeros(len(idx))
     # One 100 kW quarter with three zero quarters is a 25 kW hourly demand.
     meter[0] = 100
@@ -134,9 +139,9 @@ def test_sp1_hourly_demand_and_discretionary_50_kw_review():
     meter[:4] = [25, 100, 50, 25]
     with pytest.raises(ValueError, match="continued Small Power assignment for 2025-03"):
         bill(a, idx, meter)
-    a["retained_class_sources"]["2025-03"] = "PEC confirms retained SP1 for March."
+    a["retained_class_sources"]["2025-03"] = f"PEC confirms retained {code} for March."
     r = bill(a, idx, meter)
-    assert r["metrics"]["rolling_average_kw"] == pytest.approx((11 * 6 + 50) / 12)
+    assert r["metrics"]["rolling_average_kw"] == pytest.approx((sum(a["opening_hourly_peaks_kw"].values()) + 50) / 12)
     assert r["metrics"]["retained_class_source"] == a["retained_class_sources"]["2025-03"]
     assert r["next_state"]["monthly_hourly_peaks_kw"]["2025-03"] == 50
 
@@ -177,8 +182,9 @@ def test_cross_cycle_decimal_peak_just_below_threshold_survives_json():
 
 
 @pytest.mark.parametrize("current,ok", [(49.99, True), (50, False), (50.001, False)])
-def test_sp1_average_threshold_is_strict_even_with_retention(current, ok):
-    a, idx = case("SP1")
+@pytest.mark.parametrize("code", ["SP1", "SP3"])
+def test_small_power_average_threshold_is_strict_even_with_retention(code, current, ok):
+    a, idx = case(code)
     a["opening_hourly_peaks_kw"] = dict.fromkeys(a["opening_hourly_peaks_kw"], 50)
     a["retained_class_sources"] = {"2025-03":"Documented PEC decision."}
     if ok:
@@ -252,3 +258,11 @@ def test_grid_only_at_meter_dispatch_and_equipment_entry_points():
         optimize_cycle(df, pec.UTILITY, a, equipment={"battery":True, "battery_kw":0})
     with pytest.raises(ValueError, match="grid-only"):
         optimize_cycle(df.assign(pv_available_kw=meter), pec.UTILITY, a, equipment={"pv":False, "battery":False})
+
+
+@pytest.mark.parametrize("change", [{"voltage_v": 240}, {"phase": "single"}, {"tariff": "SP1"}])
+def test_three_phase_requires_documented_480v_account(change):
+    a, idx = case("SP3")
+    assert (a["phase"], a["voltage_v"]) == ("three", 480)
+    with pytest.raises(ValueError, match="phase and voltage"):
+        pec.validate_account({**a, **change}, idx)

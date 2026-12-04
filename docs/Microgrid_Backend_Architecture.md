@@ -1,12 +1,14 @@
 # Microgrid backend architecture
 
+[ERCOT commercial accounts above 10 kW](ERCOT_Commercial_Demand.md) lists all eight utilities, demand units, eligibility, source ledgers and acceptance evidence.
+
 [Texas-New Mexico Power](TNMP_Texas.md) pairs TNMP cycle 99 Residential or Secondary Service ≤5 kW delivery with a dated NEC Co-op Energy retail plan. Delivery reads, delivery invoices and retail statements have separate dates. Non-export solar and storage require documented interconnection and ordinary supplemental service.
 
 [CoServ Electric](CoServ_Texas.md) provides grid-only Standard Residential and Commercial billing in North Texas. It separates service-month base charges from the signed power-cost and securitization factors for the documented billing month. Commercial studies require a CoServ assignment and a peak below 35 kW.
 
-[Pedernales Electric Cooperative](PEC_Texas.md) uses calendar service months for its Texas residential and single-phase Small Power flat rates. Small Power carries eleven monthly hourly peaks into each eligibility review. Both plans calculate a grid-only recurring-charge subtotal.
+[Pedernales Electric Cooperative](PEC_Texas.md) uses calendar service months for its Texas residential, single-phase and three-phase Small Power flat rates. Small Power carries eleven monthly hourly peaks into each eligibility review. These plans calculate grid-only recurring-charge subtotals.
 
-[Austin Energy](Austin_Energy.md) uses the statement date for its inside-city municipal Residential and Secondary Voltage 1 rates. SV1 classification follows the prior summer's meter demands. The catalog documents gross-production solar credits and approved storage metering. Both plans run grid-only studies.
+[Austin Energy](Austin_Energy.md) uses the statement date for its inside-city municipal Residential, Secondary Voltage 1 and Secondary Voltage 2 rates. Secondary classification follows the prior summer's meter demands. The catalog documents gross-production solar credits and approved storage metering. These plans run grid-only studies.
 
 [CPS Energy](CPS_Energy.md) uses municipal bundled rates in San Antonio. Residential RE supports approved non-export solar and storage. Demand-metered commercial PL retains summer peak history for its seasonal ratchet and supports grid-only operation.
 

@@ -1,4 +1,4 @@
-"""Oncor sheet 1.3, ordinary NCP-billed secondary premises in the ≤20 kW band."""
+"""Oncor sheet 1.3, ordinary NCP-billed secondary premises."""
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -13,6 +13,7 @@ _NEW_BASE = date(2026, 6, 1)
 class SecondaryRates(DeliveryRates):
     per_ncp_kw: dict[str, Decimal]
     per_ratchet_kw: dict[str, Decimal]
+    distribution_tiers: tuple[Decimal, ...]
 
 
 # NCP is the maximum metered 15-minute kW during this billing month. The
@@ -47,6 +48,22 @@ _PER_RATCHET = {
         (_START, "0"), (date(2025, 12, 1), ".156662"), (date(2026, 1, 1), "0")),
 }
 
+# Sheet 1.3, p. 1: price for a current NCP over 20 kW, per distribution
+# billing kW. Keep the gaps between filed percentage ranges explicit.
+_LOAD_FACTOR_BANDS = ((0, .10), (.11, .15), (.16, .20), (.21, .25), (.26, 1))
+_OLD_TIERS = ("7.144928", "6.401242", "6.141092", "5.969330", "5.121040")
+_NEW_TIERS = ("9.831092", "8.924995", "8.590196", "8.318122", "6.931363")
+
+
+def distribution_rate(rates, current_ncp_kw, annual_load_factor):
+    if current_ncp_kw <= 20:
+        return rates.per_ncp_kw["distribution_system_charge"]
+    for (low, high), rate in zip(_LOAD_FACTOR_BANDS, rates.distribution_tiers):
+        if low <= annual_load_factor <= high:
+            return rate
+    raise ValueError("Oncor's annual load factor falls between filed distribution price bands. "
+                     "Supply the utility-assigned billing factor for this year.")
+
 
 def secondary_rate_sheet(effective_on: date) -> SecondaryRates:
     """Dated delivery factors for the verified NCP subset, before allocation."""
@@ -56,8 +73,10 @@ def secondary_rate_sheet(effective_on: date) -> SecondaryRates:
         return {name: Decimal(next(value for since, value in reversed(history)
                                    if since <= effective_on)) for name, history in table.items()}
 
+    tiers = _NEW_TIERS if effective_on >= _NEW_BASE else _OLD_TIERS
     return SecondaryRates(monthly=rates(_MONTHLY), per_kwh=rates(_PER_KWH), sources=sources,
-                          per_ncp_kw=rates(_PER_NCP), per_ratchet_kw=rates(_PER_RATCHET))
+                          per_ncp_kw=rates(_PER_NCP), per_ratchet_kw=rates(_PER_RATCHET),
+                          distribution_tiers=tuple(map(Decimal, tiers)))
 
 
 def secondary_rates(cycle_start: date, cycle_end: date, *, bill_date: date | None = None) -> SecondaryRates:

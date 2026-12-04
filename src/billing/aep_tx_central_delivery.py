@@ -73,6 +73,24 @@ def delivery_rates(schedule: str, first: date, last: date, *, bill_date: date, b
     """Price an original Central premises with a confirmed matching billing month and final-day AEP bill."""
     if schedule not in ("residential", "secondary_le_10_kw"):
         raise ValueError("Unverified AEP Texas Central delivery schedule.")
+    sources = delivery_sources(first, last, bill_date=bill_date, billing_month=billing_month)
+    end = bill_date.isoformat()
+    column = 1 if schedule == "residential" else 2
+    monthly = {"customer_charge": Decimal("1.27" if column == 1 else "1.45"),
+               "metering_charge": Decimal("1.97" if column == 1 else "4.21")}
+    per_kwh = {key: Decimal(next(row[column] for row in reversed(rows) if row[0] <= end))
+               for key, rows in _RATES.items()}
+    ndc = (".000186" if column == 1 else ".000174") if billing_month.month == 6 else "0"
+    per_kwh["nuclear_decommissioning"] = Decimal(ndc)
+    return DeliveryRates(monthly, per_kwh, sources, income_tax_refund_fraction(bill_date))
+
+
+def income_tax_refund_fraction(bill_date: date) -> Decimal:
+    return Decimal(next(value for start, value in reversed(_ITR) if start <= bill_date.isoformat()))
+
+
+def delivery_sources(first: date, last: date, *, bill_date: date, billing_month: date) -> tuple[str, ...]:
+    """Validate an AEP cycle 31 delivery invoice and return the governing filings."""
     if (type(first) is not date or type(last) is not date or first.day != 1 or
             last != first.replace(day=monthrange(first.year, first.month)[1]) or
             type(bill_date) is not date or bill_date != last or
@@ -85,14 +103,6 @@ def delivery_rates(schedule: str, first: date, last: date, *, bill_date: date, b
     if first in (date(2026, 7, 1), date(2026, 8, 1)):
         raise ValueError("Unverified cycle-31 allocation of the one-billing-month RAR and ITR reconciliation.")
     end = bill_date.isoformat()
-    column = 1 if schedule == "residential" else 2
-    monthly = {"customer_charge": Decimal("1.27" if column == 1 else "1.45"),
-               "metering_charge": Decimal("1.97" if column == 1 else "4.21")}
-    per_kwh = {key: Decimal(next(row[column] for row in reversed(rows) if row[0] <= end))
-               for key, rows in _RATES.items()}
-    ndc = (".000186" if column == 1 else ".000174") if billing_month.month == 6 else "0"
-    per_kwh["nuclear_decommissioning"] = Decimal(ndc)
-    itr = Decimal(next(value for start, value in reversed(_ITR) if start <= end))
     books = ((_FIRST, _JAN25), ("2025-03-01", _MAR25), ("2025-09-01", _SEP25),
              ("2026-09-29", _SEP26), ("2026-11-06", _NOV26))
     book = next(url for start, url in reversed(books) if start <= end)
@@ -107,4 +117,4 @@ def delivery_rates(schedule: str, first: date, last: date, *, bill_date: date, b
         sources.extend((_TC3_CLOSE, _SEP26))  # Also reproduces the March EECRF and January TC-3 sheets.
     if end >= "2026-03-20":
         sources.append(_MAR26 if end < "2026-09-29" else _FINAL26)
-    return DeliveryRates(monthly, per_kwh, tuple(dict.fromkeys(sources)), itr)
+    return tuple(dict.fromkeys(sources))

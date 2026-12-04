@@ -1,5 +1,7 @@
 # CenterPoint Energy Houston Electric
 
+The later commercial expansion covers secondary demand above 10 kVA and corrects the October–November 2025 restoration credit in the existing schedules. [ERCOT commercial coverage](ERCOT_Commercial_Demand.md)
+
 Select Residential or Commercial under Site type, choose **CenterPoint Energy Houston Electric · Texas** in Electricity service, then select the Houston retail contract. The account's delivery utility, retailer, Texas jurisdiction and ERCOT grid identity are separate. The Houston weather site is illustrative. Each bill includes the dated source documents and the retail label's SHA-256.
 
 | Site | Retail contract | Recurring supply charge before delivery |

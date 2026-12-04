@@ -1,5 +1,7 @@
 # Texas-New Mexico Power and NEC Co-op Energy
 
+The later commercial expansion covers demand-billed secondary service above 5 kW with signed Ambit contracts. [ERCOT commercial coverage](ERCOT_Commercial_Demand.md)
+
 The regional study supports two NEC Co-op Energy variable import plans in Texas-New Mexico Power (TNMP) territory. Residential accounts require TNMP Residential Service (§6.1.1.1.1) and NEC residential non-demand enrollment. Small-commercial accounts require TNMP Secondary Service ≤5 kW (§6.1.1.1.2) and NEC small-commercial enrollment. Both use standard single-phase secondary delivery. The example weather site is Lewisville, Texas. Verify the distribution utility, plan, and meter assignment from account records. The ERCOT setting leaves the wholesale settlement point unassigned. [TNMP service areas](https://tnmp.com/about-us/service-areas) · [Account and eligibility evidence](TNMP_Texas_Eligibility.md)
 
 ## How to enter a study

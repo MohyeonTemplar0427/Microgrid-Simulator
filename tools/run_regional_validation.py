@@ -370,7 +370,7 @@ def case_request(utility, kind, period="annual", *, plan=None, ciep_inputs=None,
             first = pd.Timestamp(cycle["start_date"]).date()
             previous_bill = adapter(utility).hypothetical_bill_date(r["account"]["tariff"], first, after=previous_bill)
             cycle["bill_date"] = previous_bill.isoformat()
-            cycle["source"] = "Hypothetical TNMP cycle 99 month-end read and scheduled delivery invoice, followed by the specified NEC bill."
+            cycle["source"] = "Hypothetical TNMP cycle 99 month-end read and scheduled delivery invoice, followed by the specified retail bill."
     if utility == "aep_texas_central" and period == "annual":
         # All twelve ordinary cycle-31 AEP invoices are issued on the actual month end.
         # The independent, hypothetical NEC retail billing schedule runs one day later.
@@ -710,7 +710,7 @@ def checked_bill_scope(bill, utility, account, index, *, allow_va_history=False,
                 and metrics["bill_date"] == account["bill_date"] and set(lines) == set(expected)
                 and all(abs(lines[key] - value) < 1e-7 for key, value in expected.items()),
                 "PEC service-month charges, sources, grid import or subtotal scope differ")
-        if schedule == "SP1":
+        if schedule in ("SP1", "SP3"):
             prior = metrics["prior_peaks_kw"]
             peak = metrics["current_peak_kw"]
             average = (sum(prior.values()) + peak) / 12
@@ -738,6 +738,13 @@ def checked_bill_scope(bill, utility, account, index, *, allow_va_history=False,
                 and metrics["psa_usd_per_kwh"] == float(rates.psa)
                 and metrics["psa_adjustment_usd_per_kwh"] == float(rates.psa_adjustment),
                 "Austin Energy bill date, PSA provenance, ordinary electric charges or tax scope differs")
+        if schedule == "SV2":
+            peak = metrics["billed_demand_kw"]
+            require(metrics["assignment_year"] == int(rate_month[:4]) and 10 <= metrics["prior_summer_average_kw"] < 300
+                    and .9 <= metrics["peak_power_factor"] <= 1
+                    and abs(bill["unrounded_lines"]["demand"] - peak * float(rates.demand_per_kw)) < 1e-7
+                    and abs(bill["unrounded_lines"]["regulatory"] - peak * float(rates.regulatory_per_kw)) < 1e-7,
+                    "Austin SV2 assignment, metered demand or kW-based charges differ")
         if schedule == "SV1":
             require(metrics["assignment_year"] == int(rate_month[:4]) and metrics["prior_summer_average_kw"] < 10,
                     "SV1 requires the annual secondary assignment and prior summer average below 10 kW")
@@ -762,8 +769,18 @@ def checked_bill_scope(bill, utility, account, index, *, allow_va_history=False,
         return "verified_charges_subtotal", sorted(cps_energy.EXCLUSIONS)
     if utility in ("centerpoint_houston_texas", "aep_texas_central", "texas_new_mexico_power"):
         module = adapter(utility)
+        if module.BUSINESS.supports(account["tariff"]):
+            offer = module.BUSINESS.offers[account["tariff"]]
+            metrics = bill["metrics"]
+            require(metrics["efl_sha256"] == offer["sha256"] and offer["source"] in bill["rate_sources"]
+                    and metrics["delivery_schedule"] == offer["schedule"]
+                    and metrics["scheduled_read"] == index[-1].date().isoformat()
+                    and metrics["delivery_bill_date"] == module.BUSINESS.delivery_invoice(index[-1].date()).isoformat(),
+                    "The signed EFL, filed schedule or separate invoice date differs")
+        else:
+            require(bill["next_state"] == {}, "Unexpected state on a Texas non-demand plan")
         require(bill["is_complete_bill"] is False and bill["excluded_components"] == list(module.EXCLUSIONS)
-                and bill["next_state"] == {} and bill["rate_evidence_status"] == "verified"
+                and bill["rate_evidence_status"] == "verified"
                 and not bill["rate_assumptions"] and bill["rate_sources"]
                 and bill["metrics"]["retail_supplier"] == account["supply"]
                 and bill["metrics"]["bill_date"] == account["bill_date"],
@@ -1206,6 +1223,33 @@ def audit(directory, request, engine_id, *, allow_va_history=False, allow_ohio_p
                             history_through_month=a["billing_month"], tariff=a["tariff"])
                         and abs(bill["metrics"]["rider_billing_kw"] - max(peak, .8 * max(history))) < 1e-7,
                         "Oncor demand history or rider ratchet differs from the imported intervals")
+                factor = bill["metrics"].get("annual_load_factor")
+                expected_kw = max(peak, .8 * max(history)) if max(history) > 20 and factor is not None and factor > .25 else peak
+                require(abs(bill["metrics"]["distribution_billing_kw"] - expected_kw) < 1e-7,
+                        "Oncor distribution demand differs from metered peak and load-factor assignment")
+            if utility in ("centerpoint_houston_texas", "aep_texas_central", "texas_new_mexico_power") and adapter(utility).BUSINESS.supports(a["tariff"]):
+                metrics = bill["metrics"]
+                peak = float(dispatch.grid_import_kw.to_numpy()[block].max())
+                history = (a if state is None else state)["prior_ncp"]
+                measured = peak
+                if utility == "centerpoint_houston_texas":
+                    if a["kva_method"] == "metered_cycle_peaks":
+                        reading = a["monthly_meter_peaks"][index[block][0].strftime("%Y-%m")]
+                        require(abs(reading["kw"] - peak) < 1e-7, "Recorded kW and the imported interval peak differ")
+                        measured = reading["kva"]
+                    else:
+                        measured = peak / a["interval_power_factor"]
+                ratcheted = utility == "aep_texas_central" or (utility == "texas_new_mexico_power"
+                            and a["annual_load_factors"][str(index[block][0].year)] > .25 and max(history) > 20)
+                expected = max(measured, .8 * max(history)) if ratcheted else measured
+                next_state = bill["next_state"]
+                require(abs(metrics["measured_ncp"] - measured) < 1e-7 and abs(metrics["billed_demand"] - expected) < 1e-7
+                        and next_state["tariff"] == a["tariff"] and next_state["history_through_month"] == a["billing_month"]
+                        and np.allclose(next_state["prior_ncp"], history[1:] + [measured], rtol=0, atol=1e-8),
+                        "Texas demand or consecutive meter history differs from interval replay")
+            if utility == "austin_energy" and a["tariff"] == "SV2":
+                require(abs(bill["metrics"]["billed_demand_kw"] - dispatch.grid_import_kw.to_numpy()[block].max()) < 1e-7,
+                        "Austin billed demand differs from the maximum imported 15-minute kW")
             state = bill["next_state"]
             scenario_bills.append(bill)
             scope, excluded = checked_bill_scope(bill, utility, a, index[block], allow_va_history=allow_va_history,

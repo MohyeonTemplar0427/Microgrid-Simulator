@@ -6,6 +6,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from .texas_business import BusinessPlans, HOUSTON
 from .centerpoint_tx_delivery import ARCHIVE, delivery_rates
 from .centerpoint_tx_nec import VARIABLE_OFFERS
 from .centerpoint_tx_retail import FIXED_OFFERS
@@ -32,6 +33,10 @@ FLAGS = {
     "scheduled_read_confirmed": "Consecutive normal scheduled CenterPoint reads, with the closing scheduled read and CenterPoint delivery invoice both on the final service day and one full monthly charge",
     "retail_enrollment_confirmed": "Document the ordinary enrolled product and separately established eligibility",
 }
+
+
+BUSINESS = BusinessPlans(HOUSTON, {f"ambit_houston_{offer['term_months']}_demand": {**offer, "schedule": "secondary_gt_10_kva"}
+     for offer in FIXED_OFFERS.values() if offer["supplier"] == "Ambit Texas, LLC"}, EXCLUSIONS)
 
 
 def _plan(plan):
@@ -83,6 +88,8 @@ def _months(plan):
 
 
 def account_fields(plan):
+    if BUSINESS.supports(plan):
+        return BUSINESS.fields()
     offer = _plan(plan)
     labels = dict(FLAGS)
     labels["eligibility_confirmed"] = (
@@ -204,10 +211,12 @@ def catalog():
                 ],
             )
         )
-    return result
+    return result + BUSINESS.catalog()
 
 
 def defaults(plan_id=None):
+    if BUSINESS.supports(plan_id):
+        return BUSINESS.defaults(plan_id)
     if plan_id is None:
         plan_id = next(iter(FIXED_OFFERS))
     offer = _plan(plan_id)
@@ -244,6 +253,8 @@ def defaults(plan_id=None):
 
 
 def hypothetical_defaults(plan_id=None, *, day=None, end_day=None):
+    if BUSINESS.supports(plan_id):
+        return BUSINESS.hypothetical_defaults(plan_id, day=day, end_day=end_day)
     a = defaults(plan_id)
     plan_id = a["tariff"]
     offer = _plan(plan_id)
@@ -310,6 +321,8 @@ def _kva_evidence(a, first):
 
 
 def validate_account(a, index, equipment=None):
+    if isinstance(a, dict) and BUSINESS.supports(a.get("tariff")):
+        return BUSINESS.validate_account(a, index, equipment)
     if not isinstance(a, dict):
         raise ValueError("Supply the Houston meter and enrolled retail contract.")
     plan = a.get("tariff")
@@ -372,6 +385,8 @@ def validate_account(a, index, equipment=None):
 
 
 def validate_native_load(a, load):
+    if BUSINESS.supports(a.get("tariff")):
+        return BUSINESS.validate_native_load(a, load)
     v = np.asarray(load, dtype=float)
     if not v.size or not np.isfinite(v).all() or v.min() < 0:
         raise ValueError("Houston meter intervals must be complete, finite and nonnegative.")
@@ -386,11 +401,15 @@ def validate_native_load(a, load):
 
 
 def validate_state(account, index, state=None, equipment=None):
+    if BUSINESS.supports(account.get("tariff")):
+        return BUSINESS.validate_state(account, index, state, equipment)
     if state not in (None, {}):
         raise ValueError("Houston non-export service cannot carry credits or other state.")
 
 
 def charge_lines(index, imports, exports, account, *, math, state=None):
+    if BUSINESS.supports(account.get("tariff")):
+        return BUSINESS.charge_lines(index, imports, exports, account, math=math, state=state)
     validate_state(account, index, state)
     first, last, bill = calendar_cycle(account, index, "CenterPoint Houston")
     plan = account["tariff"]

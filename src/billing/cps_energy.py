@@ -99,7 +99,7 @@ def catalog():
         status="supported", billing_supported=True, dispatch_supported=True,
         retail_supplier="CPS Energy", supply_arrangements=["CPS Energy"],
         account_fields=account_fields(code), coverage=windows, interval_minutes=[15],
-        voltage="secondary", representative_peak_kw=3 if code == RES else 9,
+        voltage="secondary", representative_peak_kw=3 if code == RES else 18,
         equipment_modes=["grid_only", "pv_only", "pv_battery"] if code == RES else ["grid_only"],
         solar_modes=["non_export"] if code == RES else [],
         eligibility=(FLAGS["ordinary_service_confirmed"] if code == RES else PL_DEMAND),

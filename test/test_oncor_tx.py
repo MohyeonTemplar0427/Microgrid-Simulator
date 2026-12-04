@@ -188,6 +188,11 @@ def test_ambit_usage_fee_and_distinct_demand_determinants(usage, fee):
 def test_ambit_demand_requires_supported_documented_account(field, value):
     idx = month("2025-09-01")
     a = model.hypothetical_defaults(DEMAND_PLAN, day="2025-09-01")
+    # Original through-20-kW accounts can still be replayed without the
+    # extended-band data. Preserve their historical limits.
+    a.update(prior_ncp_kw=[18.] * 11)
+    for new_field in ("annual_load_factors", "load_factor_source", "prior_max_kw"):
+        a.pop(new_field)
     with pytest.raises(ValueError):
         calculate_cycle(UTILITY, idx, np.ones(len(idx)), np.zeros(len(idx)), {**a, field: value})
 
@@ -196,6 +201,7 @@ def test_secondary_class_boundaries_and_residential_enrollment():
     idx = month("2025-10-01")
     for plan, ceiling in [(DEMAND_PLAN, 20.), ("ambit_tsc12_20250510_le10", 10.)]:
         a = model.hypothetical_defaults(plan, day="2025-10-01")
+        a.pop("annual_load_factors", None)  # restored original account
         model.validate_native_load(a, [ceiling])
         with pytest.raises(ValueError):
             model.validate_native_load(a, [ceiling + .001])
@@ -219,6 +225,10 @@ def test_queued_fixed_demand_history_and_subtotal_exports(service):
     first, second = result["billing"]["grid_only"]
     assert first["next_state"]["prior_ncp_kw"][1:] == second["next_state"]["prior_ncp_kw"][:-1]
     assert [row["metrics"]["oncor_monthly_usd"] for row in (first, second)] == [32.43, 44.99]
+    assert [row["metrics"]["distribution_usd_per_kw"] for row in (first, second)] == [5.121040, 6.931363]
+    for m in (first["metrics"], second["metrics"]):
+        assert m["annual_load_factor"] == .40 and 20 < m["measured_ncp_kw"] < 36
+        assert m["distribution_billing_kw"] == m["rider_billing_kw"] == 36
     assert not second["is_complete_bill"] and result["ac_validation"]["all_intervals_feasible"]
     with ZipFile(BytesIO(call(base + "/tables.zip"))) as archive:
         assert json.loads(archive.read("result-manifest.json")) == result

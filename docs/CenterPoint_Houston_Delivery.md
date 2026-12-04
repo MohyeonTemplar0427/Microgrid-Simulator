@@ -20,7 +20,7 @@ Each schedule has separate monthly customer and meter charges. Before April 28, 
 | May–June 2025 | .042392 | .035603 |
 | July 2025 | .044608 | .037601 |
 | August 2025 | .044393 | .037267 |
-| October–November 2025 | .058812 | .037245 |
+| October–November 2025 | .059027 | .037579 |
 | January 2026 | .060009 | .038493 |
 | March–April 2026 | .049993 | .038982 |
 | May 2026 | .049715 | .038653 |
@@ -39,7 +39,7 @@ TCRF, DCRF and TEEEF explicitly apply by scheduled meter-read date. This gives t
 | February 2025 | February 26 end of the original SRC/ADFIT refund |
 | April 2025 | April 28 change to both monthly charges, base distribution, NDC and RCE |
 | September 2025 | September 17 introduction of SRC II and ADFIT II |
-| December 2025 | December 30 termination of the RRC. The December 15 revision changed the stated refund obligation and retained the class factors |
+| December 2025 | The original RRC expired October 1. The December 15 revision restored the credit with a new refund obligation and the December 30 revision set its factors to zero. |
 | February 2026 | February 26 introduction of SRC III and ADFIT III |
 
 The April 28 rate-case reminder (PUCT 56211), September 17 SRC II notice (57559), December 26 RRC status update (57827) and February 20 SRC III notice (58252) identify dates or changes to the refund obligation. None of the reviewed notices resolved the relevant mixed-cycle determinants. The legacy February 2025 book confirms the zero refund factor. The delivery ledger supports 17 of the 22 reviewed complete months. Each retail product may cover fewer cycles. [February 2025 refund revision](https://assets.centerpointenergy.com/api/public/content/tariff-for-retail-delivery-service-2-26-25.pdf?v=bdbde32a#page=227) · [September 2025 financing sheets](https://assets.centerpointenergy.com/api/public/content/tariff-for-retail-delivery-service-9-17-2025.pdf?v=357e8a9c#page=119) · [December 30 RRC revision](https://assets.centerpointenergy.com/api/public/content/houston-electric-tariff-for-retail-delivery-service-dec-2025.pdf?v=6fc96006#page=141) · [February 2026 financing sheet in March archive](https://assets.centerpointenergy.com/api/public/content/tariff-for-retail-delivery-service-3-1-2026.pdf?v=fac04b20#page=135)

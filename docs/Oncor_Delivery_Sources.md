@@ -100,9 +100,9 @@ and the dated PUCT filings.
 Sheet 1.3 (§6.1.1.1.3) serves a secondary-voltage premise with one meter and one
 point of delivery. This implementation covers established single-phase premises
 assigned to that schedule and billed on unadjusted 15-minute noncoincident
-peak (NCP). It accepts the band with a documented maximum above 10 and at or
-below 20 kW for the preceding eleven billing months and caps the study peak at
-20 kW. Oncor's assignment and the historical peak need independent account
+peak (NCP). The original band covers a documented maximum above 10 and at or
+below 20 kW for the preceding eleven billing months and a study peak at or
+below 20 kW. The extended band is detailed below. Oncor's assignment and the historical peak need independent account
 evidence. Metered kW must already reflect any meter multiplier.
 [Filed rate schedule and service rules](https://www.oncor.com/content/dam/oncorwww/documents/about-us/regulatory/tariff-and-rate-schedules/Tariff%20for%20Retail%20Delivery%20Service.pdf.coredownload.pdf) · [Oncor's metering and class explanation](https://www.oncor.com/content/oncorwww/us/en/home/about-us/regulatory/delivery-charges-101.html)
 
@@ -153,12 +153,23 @@ $172.90 for September 2025, $190.64 for June 2026, $201.50 for September
 2026 and $213.60 for October 2026 after half-up cents per line.
 [TXU September 2025 comparison](https://www.txu.com/-/media/Project/VistraApps/DT/Files/Content-Pages/Help-Center/20250919_-_TDU_Charges_Web_Update_COMMERCIAL_GT10KW_ENG_DETAIL.pdf) · [TXU April 2026 comparison](https://www.txu.com/-/media/Project/VistraApps/DT/Files/Content-Pages/Help-Center/20260411_-_TDU_Charges_Web_Update_COMMERCIAL_GT10KW_ENG_DETAIL.pdf) · [Frontier's November 2026 comparison](https://www.frontierutilities.com/tdsp-charges)
 
-Outside the implemented band, sheet 1.3 has distribution price bands based
-on annual load factor, with additional rules for the distribution determinant
-and seasonal agriculture. Premises ever reaching 700 kW in a previous month,
-or previously billed on 4CP under the tariff, may require prior-year June
-through September ERCOT coincident-peak meter history. The four readings are
-averaged for the subsequent calendar year's transmission billing. Separate
-provisions govern unavailable 4CP history and utility-assessed adjustments
-for power factor below 95% lagging. These accounts, special metering, and
-initial partial reads require additional billing support.
+## Distribution above 20 kW
+
+Oncor's two sheet 1.3 revisions distinguish the current month's 15-minute peak, which selects the price column, from the preceding 11-month maximum, which determines whether the distribution quantity can be ratcheted. The annual load factor is the prior year’s metered kWh through the December billing cycle divided by the product of the maximum NCP in those billing cycles, the number of billed days, and 24. The assigned factor holds for the following 12 bills. Enter the utility’s evidenced factor, as a fraction keyed by billing year. The model does not derive it from a simulated month. Short-history estimates and seasonal agriculture are outside the established-account scope. [Sheet 1.3 revision 11, pp. 72–74](https://www.oncor.com/content/dam/oncorwww/documents/about-us/regulatory/tariff-and-rate-schedules/Tariff%20for%20Retail%20Delivery%20Service_.pdf.coredownload.pdf#page=72) · [Revision 12, pp. 72–74](https://www.oncor.com/content/dam/oncorwww/documents/about-us/regulatory/tariff-and-rate-schedules/Tariff%20for%20Retail%20Delivery%20Service.pdf.coredownload.pdf#page=72)
+
+| Current NCP | Assigned annual load factor | Through May 2026, $/distribution kW | From June 2026, $/distribution kW |
+| --- | --- | ---: | ---: |
+| ≤20 kW | Any | 5.121040 | 6.931363 |
+| >20 kW | 0–10% | 7.144928 | 9.831092 |
+| >20 kW | 11–15% | 6.401242 | 8.924995 |
+| >20 kW | 16–20% | 6.141092 | 8.590196 |
+| >20 kW | 21–25% | 5.969330 | 8.318122 |
+| >20 kW | 26–100% | 5.121040 | 6.931363 |
+
+For example, a 10.5% annual factor lies between the printed bands. Such a value blocks a current peak over 20 kW because the source does not specify how to round it. When the preceding 11-month maximum exceeds 20 kW **and** the annual factor exceeds 25%, distribution billing kW is the greater of current NCP and 80% of that historical maximum. Other supported premises pay distribution on current NCP. The interim surcharge uses distribution billing kW. The TCRF uses actual current NCP, and riders NDC, DCRF, RCE and MG each use the 80% ratchet. After billing, the actual measured peak enters the rolling 11-month history.
+
+With 1,500 kWh, measured peak 30 kW and a prior maximum of 45 kW, the 24-month Ambit label gives $172.50 supply. In September 2025 at 18% annual load factor, distribution is $184.23 on 30 kW, transmission is $153.45 on 30 kW, and DCRF and NDC use 36 kW. The total recurring pretax subtotal is **$581.89**. In October 2026 at 40%, distribution is $249.53 on 36 kW, interim surcharge is $35.92 on 36 kW, and transmission is $138.18 on 30 kW. The subtotal is **$681.02**. Both use half-up cents on each line. Neither benchmark is a customer invoice.
+
+Both contract terms require qualified ordinary small commercial enrollment, a documented prior 12-month maximum below 50 kW and a single nonaggregated premises. Simulated peaks at or above 50 kW, prior 4CP customers, premises with a historical 700 kW peak, power-factor adjustments and initial partial reads remain blocked. Contract dates and the existing December 2025 allocation gap still apply. [Ambit contracts and statutory qualification](Oncor_Commercial_Plans.md) · [Service-date windows](Oncor_Texas.md#service-and-bill-dates)
+
+The frozen 30 kW, 24-month Ambit study produced recurring subtotals of **$1,559.39 in September 2025** and **$1,678.75 in October 2026**. On engine `1ca814f1cbf1781ea481fc1f7bb61459e461c857b395f1787c966faa1e25bf87`, independent Decimal rebilling reproduced 26 component lines from 5,856 grid-only quarter-hours, including the revised distribution determinant and the separate rider ratchet. Both samples passed representative electrical replay on every interval. [2025 matrix](../.cache/ercot_commercial/oncor25/validation.json) · [2026 matrix](../.cache/ercot_commercial/oncor26/validation.json) · [Independent bill receipt](../.cache/ercot_commercial/oncor-independent.json)

@@ -6,6 +6,8 @@ from functools import lru_cache
 
 import numpy as np
 
+from .texas_business import BusinessPlans, TNMP
+from .tnmp_tx_business_retail import AMBIT_TNMP_OFFERS
 from .texas_retail import calendar_cycle, coverage_windows, has_reference, iso_date
 from .tnmp_tx_delivery import delivery_bill_date, delivery_rates
 from .tnmp_tx_retail import VARIABLE_OFFERS
@@ -31,6 +33,9 @@ FLAGS = {
 DER_LABEL = ("TNMP and NEC confirm ordinary supplemental import service for this installation and its equipment. "
              "The approved DG meter is installed, interconnection is authorized and no additional recurring standby, "
              "maintenance or special metering charges apply. One-time installation charges lie outside the study period.")
+
+
+BUSINESS = BusinessPlans(TNMP, AMBIT_TNMP_OFFERS, EXCLUSIONS)
 
 
 def _schedule(plan):
@@ -82,6 +87,8 @@ def _coverage(plan):
 
 
 def account_fields(plan):
+    if BUSINESS.supports(plan):
+        return BUSINESS.fields()
     small = _schedule(plan) == "secondary_le_5_kw"
     fields = [dict(name=key, type="boolean", label=value) for key, value in FLAGS.items()]
     fields += [
@@ -124,10 +131,12 @@ def catalog():
                          "The NEC statement must follow or coincide with the TNMP invoice. Solar and storage require installation-specific approval."],
             sources=list(dict.fromkeys([TARIFFS, READS, HISTORY[plan]] + [v[k] for v in rows.values() for k in ("source", "terms")])),
         ))
-    return plans
+    return plans + BUSINESS.catalog()
 
 
 def defaults(plan_id=RES):
+    if BUSINESS.supports(plan_id):
+        return BUSINESS.defaults(plan_id)
     plan = RES if plan_id is None else plan_id
     _schedule(plan)
     dates = _coverage(plan)
@@ -146,6 +155,8 @@ def defaults(plan_id=RES):
 
 
 def hypothetical_defaults(plan_id=RES, *, day=None, end_day=None):
+    if BUSINESS.supports(plan_id):
+        return BUSINESS.hypothetical_defaults(plan_id, day=day, end_day=end_day)
     a = defaults(plan_id)
     first = iso_date(day or a["billing_month"], "service month").replace(day=1)
     stop = iso_date(end_day, "last service day") if end_day else first
@@ -163,6 +174,8 @@ def hypothetical_defaults(plan_id=RES, *, day=None, end_day=None):
 
 
 def hypothetical_bill_date(plan, first, *, after=None):
+    if BUSINESS.supports(plan):
+        return BUSINESS.delivery_invoice(first.replace(day=monthrange(first.year, first.month)[1]))
     last = first.replace(day=monthrange(first.year, first.month)[1])
     invoice = delivery_bill_date(last)
     earliest = max(invoice, after + timedelta(days=1)) if after else invoice
@@ -183,6 +196,8 @@ def _peak(a, first):
 
 
 def validate_account(a, index, equipment=None):
+    if isinstance(a, dict) and BUSINESS.supports(a.get("tariff")):
+        return BUSINESS.validate_account(a, index, equipment)
     if not isinstance(a, dict):
         raise ValueError("Supply the TNMP delivery and NEC retail account.")
     plan = a.get("tariff")
@@ -208,6 +223,8 @@ def validate_account(a, index, equipment=None):
 
 
 def validate_native_load(a, load):
+    if BUSINESS.supports(a.get("tariff")):
+        return BUSINESS.validate_native_load(a, load)
     v = np.asarray(load, dtype=float)
     if not v.size or not np.isfinite(v).all() or np.min(v) < 0:
         raise ValueError("TNMP requires finite, nonnegative native load intervals.")
@@ -216,6 +233,8 @@ def validate_native_load(a, load):
 
 
 def validate_state(account, index, state=None, equipment=None):
+    if BUSINESS.supports(account.get("tariff")):
+        return BUSINESS.validate_state(account, index, state, equipment)
     if state not in (None, {}):
         raise ValueError("TNMP non-export service has no carried credits or demand state.")
 
@@ -227,6 +246,8 @@ def validate_dispatch_inputs(account, native_load, *, export_enabled, grid_charg
 
 
 def charge_lines(index, imports, exports, account, *, math, state=None):
+    if BUSINESS.supports(account.get("tariff")):
+        return BUSINESS.charge_lines(index, imports, exports, account, math=math, state=state)
     validate_state(account, index, state)
     plan = account["tariff"]
     first, last, bill = calendar_cycle(account, index, "TNMP")

@@ -54,7 +54,8 @@ _PER_KWH = {
     "temporary_emergency_facilities": ((_FIRST, ".002392", ".001403"),
                                       ("2026-08-15", ".000742", ".000378")),
     "src_adfit_refund": ((_FIRST, "-.000230", "-.000396"), ("2025-02-26", "0", "0")),
-    "rate_reduction_credit": (_ZERO, ("2025-08-01", "-.000215", "-.000334"), ("2025-12-30", "0", "0")),
+    "rate_reduction_credit": (_ZERO, ("2025-08-01", "-.000215", "-.000334"), ("2025-10-01", "0", "0"),
+                              ("2025-12-15", "-.000215", "-.000334"), ("2025-12-30", "0", "0")),
     "system_restoration_ii": (_ZERO, ("2025-09-17", ".001110", ".001101"),
                               ("2026-09-01", ".000636", ".000627")),
     "adfit_ii": (_ZERO, ("2025-09-17", "-.000187", "-.000185"), ("2026-09-01", "-.000023", "-.000023")),
@@ -75,10 +76,8 @@ class DeliveryRates:
     sources: tuple[str, ...]
 
 
-def delivery_rates(schedule: str, first: date, last: date, *, bill_date: date) -> DeliveryRates:
-    """Full monthly charges, ordinary meter, scheduled read and delivery invoice on the final day."""
-    if schedule not in ("residential", "secondary_le_10_kva"):
-        raise ValueError("Unverified Houston delivery schedule.")
+def delivery_sources(first: date, last: date, *, bill_date: date) -> tuple[str, ...]:
+    """Check the shared Houston cycle, then identify its controlling tariff and read notice."""
     if (type(first) is not date or type(last) is not date or first.day != 1 or
             last != first.replace(day=monthrange(first.year, first.month)[1]) or
             type(bill_date) is not date or bill_date != last):
@@ -86,19 +85,30 @@ def delivery_rates(schedule: str, first: date, last: date, *, bill_date: date) -
     start, end = first.isoformat(), last.isoformat()
     if not _FIRST <= start <= end <= _LAST:
         raise ValueError("Dates outside verified Houston delivery coverage.")
-    column = 1 if schedule == "residential" else 2
-
-    def current(table):
-        result = {}
-        for name, changes in table.items():
-            row = next(r for r in reversed(changes) if r[0] <= end)
-            if start < row[0] and name not in _READ_DATE_CHANGES:
-                raise ValueError(f"Unverified Houston mid-cycle allocation for {name} on {row[0]}.")
-            result[name] = Decimal(row[column])
-        return result
-
     book = next(pdf for effective, pdf in reversed(_BOOKS) if effective <= end)
     sources = (_ASSETS + book,)
     if start < "2026-05-18" <= end:
         sources += (TC5_NOTICE,)
-    return DeliveryRates(current(_MONTHLY), current(_PER_KWH), sources)
+    return sources
+
+
+def cycle_factors(table, first: date, last: date, column: int = 1) -> dict[str, Decimal]:
+    """Select factors by their own effective dates and reject unverified mixed cycles."""
+    start, end = first.isoformat(), last.isoformat()
+    result = {}
+    for name, changes in table.items():
+        row = next(r for r in reversed(changes) if r[0] <= end)
+        if start < row[0] and name not in _READ_DATE_CHANGES:
+            raise ValueError(f"Unverified Houston mid-cycle allocation for {name} on {row[0]}.")
+        result[name] = Decimal(row[column])
+    return result
+
+
+def delivery_rates(schedule: str, first: date, last: date, *, bill_date: date) -> DeliveryRates:
+    """Full monthly charges, ordinary meter, scheduled read and delivery invoice on the final day."""
+    if schedule not in ("residential", "secondary_le_10_kva"):
+        raise ValueError("Unverified Houston delivery schedule.")
+    sources = delivery_sources(first, last, bill_date=bill_date)
+    column = 1 if schedule == "residential" else 2
+    return DeliveryRates(cycle_factors(_MONTHLY, first, last, column),
+                         cycle_factors(_PER_KWH, first, last, column), sources)

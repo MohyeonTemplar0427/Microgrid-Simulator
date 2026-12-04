@@ -11,8 +11,9 @@ from .texas_retail import coverage_windows, has_reference, iso_date
 
 UTILITY = "austin_energy"
 SUPPLIER = "Austin Energy"
-RES, SMALL = "RES", "SV1"
-PLAN_NAMES = {RES: "Inside-city Residential", SMALL: "Inside-city Secondary Voltage 1 (<10 kW)"}
+RES, SMALL, DEMAND = "RES", "SV1", "SV2"
+PLAN_NAMES = {RES: "Inside-city Residential", SMALL: "Inside-city Secondary Voltage 1 (<10 kW)",
+              DEMAND: "Inside-city Secondary Voltage 2 (10 to <300 kW)"}
 RES_EXAMPLE = "https://austinenergy.com/rates/residential-rates"
 COMMERCIAL_BILL = "https://interchange.puc.texas.gov/Documents/57900_10_1517291.PDF"
 TAX_GUIDE = "https://comptroller.texas.gov/taxes/publications/94-105.php"
@@ -20,10 +21,11 @@ TAX_AUDIT = "https://services.austintexas.gov/edims/document.cfm?id=292916"
 METER_CODE = "https://library.municode.com/tx/austin/codes/code_of_ordinances?nodeId=TIT15UTRE_CH15-9UTSERE"
 SOLAR_RATE = "https://austinenergy.com/green-power/solar-solutions/value-of-solar-rate"
 SOLAR_FAQ = SOLAR_RATE + "/FAQs"
+COMMERCIAL_TAX = {"city_sales_tax": Decimal(".01"), "capital_metro_sales_tax": Decimal(".01"),
+                  "state_sales_tax": Decimal(".0625")}
 TAX_RATES = {
     RES: {"city_sales_tax": Decimal(".01")},
-    SMALL: {"city_sales_tax": Decimal(".01"), "capital_metro_sales_tax": Decimal(".01"),
-            "state_sales_tax": Decimal(".0625")},
+    SMALL: COMMERCIAL_TAX, DEMAND: COMMERCIAL_TAX,
 }
 FLAGS = {
     "eligibility_confirmed": "Austin Energy assigned this account to the selected inside-city standard rate.",
@@ -46,7 +48,7 @@ DER_LIMIT = (
 
 def _plan(code):
     if not isinstance(code, str) or code not in PLAN_NAMES:
-        raise ValueError("Select Austin Energy Residential (RES) or Secondary Voltage 1 (SV1).")
+        raise ValueError("Select Austin Energy Residential (RES), Secondary Voltage 1 (SV1) or Secondary Voltage 2 (SV2).")
     return code
 
 
@@ -60,7 +62,7 @@ def account_fields(code=RES):
         *(dict(name=key, type="boolean", label=label) for key, label in FLAGS.items()),
         dict(name="class_confirmed", type="boolean", label=(
             "One individually metered dwelling for domestic purposes only." if code == RES else
-            "Ordinary private metered small business. No unmetered equipment, resale or public-facility discount."
+            "Ordinary private metered business. No unmetered equipment, resale or public-facility discount."
         )),
         dict(name="tax_profile_confirmed", type="boolean", label=(
             "The service address is taxed only at the 1% Austin city rate for domestic electricity."
@@ -76,11 +78,18 @@ def account_fields(code=RES):
                 "successive readings. The inclusive end date is the day before the closing meter read."
             )),
             dict(name="annual_assignment_sources", label=(
-                'Annual Austin Energy SV1 assignment evidence by bill year, e.g. {"2025":"utility rate notice"}'
+                f'Annual Austin Energy {code} assignment evidence by bill year, e.g. {{"2025":"utility rate notice"}}'
             )),
             dict(name="summer_peaks_kw", label=(
                 'Metered June–September monthly peak kW used in each annual assignment, e.g. {"2024-06":8.2, …}'
             )),
+        ]),
+        *([] if code != DEMAND else [
+            dict(name="peak_power_factors", label=(
+                'Lowest meter power factor at the maximum 15-minute kW interval(s), by last service day, '
+                'e.g. {"2025-06-30":0.95}. This ordinary bill requires 0.90 or higher.'
+            )),
+            dict(name="power_factor_source", label="Utility-meter evidence of peak-interval power factor for each cycle"),
         ]),
     ]
 
@@ -93,14 +102,20 @@ def catalog():
         status="supported", billing_supported=True, dispatch_supported=True,
         retail_supplier=SUPPLIER, supply_arrangements=[SUPPLIER], account_fields=account_fields(code),
         coverage=service_windows, bill_date_coverage=bill_windows, interval_minutes=[15],
-        voltage="secondary", representative_peak_kw=3 if code == RES else 6,
+        voltage="secondary", representative_peak_kw={RES: 3, SMALL: 6, DEMAND: 30}[code],
         equipment_modes=["grid_only"], solar_modes=[],
-        eligibility=("Individually metered residence inside Austin city limits." if code == RES else
-                     "Austin-assigned SV1 with prior June–September mean metered peak strictly below 10 kW."),
+        eligibility={
+            RES: "Individually metered residence inside Austin city limits.",
+            SMALL: "Austin-assigned SV1 with prior June–September mean metered peak strictly below 10 kW.",
+            DEMAND: "Austin-assigned SV2 with prior June–September mean metered peak at least 10 and below 300 kW. "
+                    "Requires meter-confirmed peak power factor of at least 0.90.",
+        }[code],
         limitations=[("Complete calendar meter cycles." if code == RES else
                       "Complete calendar cycles or documented regular 30–31-day meter cycles. A January 2025 "
                       "closing read may include December 2024. Confirm interval alignment with both readings.")
-                     + " The rendered bill date selects all rates.", DER_LIMIT],
+                     + " The rendered bill date selects all rates.",
+                     ("Grid-only. Demand-billed Value of Solar requires separate metered production and applicable "
+                      "demand-customer credits." if code == DEMAND else DER_LIMIT)],
         sources=list(dict.fromkeys([TAX_GUIDE, TAX_AUDIT, RES_EXAMPLE if code == RES else COMMERCIAL_BILL, SOLAR_RATE, SOLAR_FAQ,
                                      *(source for month in MONTHS for source in rates_for_month(month, code).sources)])),
     ) for code, name in PLAN_NAMES.items()]
@@ -117,8 +132,10 @@ def defaults(plan_id=RES):
         bill_date=last.isoformat(), cycle_kind="regular", cycle_source="", account_source="", tax_source="",
         class_confirmed=False, tax_profile_confirmed=False, **dict.fromkeys(FLAGS, False),
     )
-    if code == SMALL:
+    if code != RES:
         account.update(annual_assignment_sources={}, summer_peaks_kw={}, off_calendar_reads_confirmed=False)
+    if code == DEMAND:
+        account.update(phase="three", voltage_v=480, peak_power_factors={}, power_factor_source="")
     return account
 
 
@@ -137,13 +154,19 @@ def hypothetical_defaults(plan_id=RES, *, day=None, end_day=None):
         tax_source="Hypothetical standard taxable service address in Austin, Travis County, Texas.",
         cycle_source="Hypothetical ordinary Austin Energy calendar meter cycle billed on its last day.",
     )
-    if a["tariff"] == SMALL:
+    if a["tariff"] != RES:
         years = range(first.year, through.year + 1)
+        previous_peak = 30. if a["tariff"] == DEMAND else 6.
         a.update(
-            annual_assignment_sources={str(y): f"Hypothetical Austin SV1 assignment for bills rendered in {y}."
+            annual_assignment_sources={str(y): f"Hypothetical Austin {a['tariff']} assignment for bills rendered in {y}."
                                        for y in years},
-            summer_peaks_kw={f"{y-1}-{m:02}": 6. for y in years for m in range(6, 10)},
+            summer_peaks_kw={f"{y-1}-{m:02}": previous_peak for y in years for m in range(6, 10)},
         )
+    if a["tariff"] == DEMAND:
+        a["peak_power_factors"] = {
+            m.date().isoformat(): .95 for m in pd.date_range(first, through, freq="ME")
+        }
+        a["power_factor_source"] = "Hypothetical utility meter register showing 0.95 at each cycle's peak."
     return a
 
 
@@ -153,7 +176,7 @@ def _cycle(a, index):
     if (len(idx) < 2 or str(idx.tz) != "America/Chicago" or idx.hasnans
             or not np.all(idx[1:] - idx[:-1] == step) or idx[0] != idx[0].normalize()
             or a.get("cycle_kind") != "regular"):
-        raise ValueError("Supply a complete regular calendar month or eligible SV1 read cycle of 15-minute Chicago data.")
+        raise ValueError("Supply a complete regular calendar month or eligible Austin commercial read cycle of 15-minute Chicago data.")
     first, last = idx[0].date(), idx[-1].date()
     stop = idx[-1] + step
     issued = iso_date(a.get("bill_date"), "Austin rendered bill")
@@ -162,11 +185,11 @@ def _cycle(a, index):
     if full_calendar:
         if first.year < 2025 or designation != first:
             raise ValueError("Austin calendar studies begin in January 2025 and require the actual cycle month.")
-    elif (a["tariff"] != SMALL or a.get("off_calendar_reads_confirmed") is not True
+    elif (a["tariff"] == RES or a.get("off_calendar_reads_confirmed") is not True
           or stop != stop.normalize() or (stop.date() - first).days not in (30, 31)
           or not date(2025, 1, 1) <= stop.date() <= issued
           or designation not in (stop.date().replace(day=1), issued.replace(day=1))):
-        raise ValueError("Use a complete calendar month or document an eligible 30–31-day SV1 meter cycle and closing read.")
+        raise ValueError("Use a complete calendar month or document an eligible 30–31-day Austin commercial meter cycle and closing read.")
     last_service = VERIFIED_THROUGH.replace(day=1) - timedelta(days=1)
     if last > last_service or not last <= issued <= VERIFIED_THROUGH:
         raise ValueError("Use a completed Austin service period with a bill date inside verified statement coverage.")
@@ -176,17 +199,28 @@ def _cycle(a, index):
 def _assignment(a, issued):
     evidence = a.get("annual_assignment_sources")
     if not isinstance(evidence, dict) or not has_reference(evidence, str(issued.year)):
-        raise ValueError("Document the annual Austin SV1 assignment effective in the rendered bill year.")
+        raise ValueError("Document the annual Austin secondary assignment effective in the rendered bill year.")
     history = a.get("summer_peaks_kw")
     if not isinstance(history, dict):
-        raise ValueError("Supply the four actual preceding summer monthly meter peaks in kW for SV1.")
+        raise ValueError("Supply the four actual preceding summer monthly meter peaks in kW.")
     peaks = [history.get(f"{issued.year-1}-{m:02d}") for m in range(6, 10)]
     if any(type(p) not in (float, int) or not np.isfinite(p) or p < 0 for p in peaks):
         raise ValueError("Supply finite nonnegative June–September monthly metered peak kW from the prior summer.")
     average = sum(Decimal(str(p)) for p in peaks) / 4
-    if average >= 10:
+    if a["tariff"] == SMALL and average >= 10:
         raise ValueError("Austin SV1 requires prior summer average metered peak strictly below 10 kW.")
+    if a["tariff"] == DEMAND and not 10 <= average < 300:
+        raise ValueError("Austin SV2 requires a prior summer average metered peak of at least 10 kW and below 300 kW.")
     return float(average)
+
+
+def _peak_power_factor(a, last):
+    evidence = a.get("peak_power_factors")
+    pf = evidence.get(last.isoformat()) if isinstance(evidence, dict) else None
+    if type(pf) not in (int, float) or not .90 <= pf <= 1 or not has_reference(a, "power_factor_source"):
+        raise ValueError("Austin SV2 requires independent utility-meter evidence of power factor 0.90–1 "
+                         "at the maximum kW interval(s) in this cycle.")
+    return pf
 
 
 def validate_account(a, index, equipment=None):
@@ -203,13 +237,15 @@ def validate_account(a, index, equipment=None):
         raise ValueError("Confirm Austin's assigned standard inside-city rate, ordinary service, cycle and tax profile.")
     if (a.get("phase") not in ("single", "three") or type(a.get("voltage_v")) not in (int, float)
             or not 0 < a["voltage_v"] < 12470):
-        raise ValueError("Austin Residential and SV1 require documented secondary service below 12,470 volts.")
+        raise ValueError("Austin standard secondary accounts require documented service below 12,470 volts.")
     if equipment and (equipment.get("pv") or equipment.get("battery")
                       or any(equipment.get(k, 0) != 0 for k in ("pv_ac_kw", "pv_dc_kw", "battery_kw"))):
         raise ValueError("Austin's ordinary grid-only bill cannot settle Value of Solar generation or storage.")
-    _, _, issued, _ = _cycle(a, index)
-    if code == SMALL:
+    _, last, issued, _ = _cycle(a, index)
+    if code != RES:
         _assignment(a, issued)
+    if code == DEMAND:
+        _peak_power_factor(a, last)
 
 
 def validate_state(a, index, state=None, equipment=None):
@@ -278,20 +314,27 @@ def charge_lines(index, imports, exports, a, *, math, state=None):
         "service_area_lighting": r.service_area * volume,
         "energy_efficiency": r.energy_efficiency * volume,
     }
+    code = a["tariff"]
+    if code == DEMAND:
+        billed_demand = Decimal(str(levels[-1]))
+        lines["demand"] = billed_demand * r.demand_per_kw
+        lines["regulatory"] = billed_demand * r.regulatory_per_kw
     # The city's statements post each service component at cents before assessing
     # each applicable taxing authority's percentage of the same taxable subtotal.
     taxable = sum(v.quantize(Decimal(".01"), rounding=ROUND_HALF_UP) for v in lines.values())
-    code = a["tariff"]
     lines.update({name: taxable * rate for name, rate in TAX_RATES[code].items()})
     metrics = dict(base_schedule=code, service_start=first.isoformat(), service_end=last.isoformat(),
                    billing_month=a["billing_month"], bill_date=issued.isoformat(), retail_supplier=SUPPLIER,
                    rate_month=issued.strftime("%Y-%m"), taxable_amount_usd=float(taxable),
                    psa_usd_per_kwh=float(r.psa), psa_adjustment_usd_per_kwh=float(r.psa_adjustment),
                    sales_tax_rates={k: float(v) for k, v in TAX_RATES[code].items()})
-    if code == SMALL:
+    if code != RES:
         metrics.update(assignment_year=issued.year, prior_summer_average_kw=_assignment(a, issued))
+    if code == DEMAND:
+        metrics.update(billed_demand_kw=float(billed_demand), peak_power_factor=_peak_power_factor(a, last),
+                       demand_usd_per_kw=float(r.demand_per_kw), regulatory_usd_per_kw=float(r.regulatory_per_kw))
     sources = [*r.sources, TAX_GUIDE, TAX_AUDIT, RES_EXAMPLE if code == RES else COMMERCIAL_BILL]
-    if code == SMALL and a.get("off_calendar_reads_confirmed"):
+    if code != RES and a.get("off_calendar_reads_confirmed"):
         sources.append(METER_CODE)
     return dict(lines={k: float(v) for k, v in lines.items()} if math.convex else lines, next_state={}, metrics=metrics,
                 rate_sources=list(dict.fromkeys(sources)), is_complete_bill=True, excluded_components=[],

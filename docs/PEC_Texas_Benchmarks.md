@@ -1,5 +1,9 @@
 # Pedernales Electric Cooperative grid-only billing benchmarks
 
+## Three-phase Small Power benchmark
+
+At 1,250 kWh per month, the February 2025 three-phase subtotal under the common Small Power schedule is $167.66. March 2025 produces $197.57, with $57.50 for availability, $33.13 for delivery, $77.38 for flat power and $29.56 for TCOS. The next March base-power increase changes the February 2026 subtotal of $192.92 to $197.92 in March 2026. These estimates use per-line rounding and exclude local fees and taxes. A member's 50 kW classification record must also qualify. [PEC board phase split](https://pec.legistar1.com/pec/attachments/1cc633bd-f5a4-4ca4-bb42-1b6509e0cdc9.pdf#page=8) · [March 2026 three-phase tariff p. 72](https://pec.legistar1.com/pec/attachments/91c0ed3d-31e1-4170-a212-0211ac19993f.pdf#page=72)
+
 ## Constant-use comparison across rate changes
 
 The comparison uses one meter, 1,250 kWh of delivered electricity in a complete calendar month, and per-component rounding to the nearest cent with half cents rounded up. The residential account takes paper bills and pays without bank draft. The commercial account holds the single-phase Small Power assignment. Each subtotal includes service availability, delivery, flat base power and transmission cost of service (TCOS). Taxes, franchise fees, capital credit distributions and account-specific adjustments are outside these subtotals.

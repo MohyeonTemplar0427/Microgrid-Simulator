@@ -17,7 +17,7 @@ def test_monthly_secondary_psa_and_administrative_adjustment():
     assert MONTHS == tuple(f"{year}-{month:02d}" for year in (2025, 2026) for month in range(1, 13))
     assert VERIFIED_THROUGH == date(2026, 12, 2)
     for month, (psa, adjustment) in zip(MONTHS, expected, strict=True):
-        for plan in ("RES", "SV1"):
+        for plan in ("RES", "SV1", "SV2"):
             row = rates_for_month(month, plan)
             assert (row.psa, row.psa_adjustment) == (Decimal(psa), Decimal(adjustment))
             assert all(url.startswith("https://") for url in row.sources)
@@ -50,7 +50,7 @@ def test_reject_unverified_or_ambiguous_month(month):
         rates_for_month(month, "RES")
 
 
-@pytest.mark.parametrize("plan", ["Res", "SV2", "RES_OUTSIDE", None])
+@pytest.mark.parametrize("plan", ["Res", "SV3", "RES_OUTSIDE", None])
 def test_require_verified_plan(plan):
     with pytest.raises(ValueError, match="inside-city"):
         rates_for_month("2026-11", plan)

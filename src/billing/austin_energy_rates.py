@@ -35,6 +35,8 @@ class InsideCityRates:
     customer_assistance: Decimal
     energy_efficiency: Decimal
     sources: tuple[str, ...]
+    demand_per_kw: Decimal
+    regulatory_per_kw: Decimal
 
 
 @dataclass(frozen=True)
@@ -50,19 +52,26 @@ class _Tariff:
     res_assistance: str
     sv1_assistance: str
     energy_efficiency: str
+    sv2_customer: str
+    sv2_energy: str
+    sv2_demand: str
+    sv2_regulatory_per_kw: str
 
 
 _FY25 = _Tariff(
     FY25_TARIFF, "15.00", ("0.04106", "0.05138", "0.07525", "0.10884"),
     "36.41", "0.02980", "0.05322", "0.01338", "0.00206", "0.00444", "0.00187", "0.00349",
+    "57.22", "0.01840", "9.36", "3.73",
 )
 _FY26 = _Tariff(
     FY26_TARIFF, "16.50", ("0.04640", "0.05138", "0.07525", "0.10884"),
     "38.23", "0.03129", "0.04118", "0.01338", "0.00254", "0.00564", "0.00237", "0.00457",
+    "60.08", "0.01932", "9.83", "3.73",
 )
 _FY27 = _Tariff(
     FY27_TARIFF, "17.35", ("0.04872", "0.05395", "0.07901", "0.11428"),
     "40.14", "0.03285", "0.03912", "0.01799", "0.00272", "0.00415", "0.00174", "0.00410",
+    "63.08", "0.02029", "10.32", "5.03",
 )
 
 # Each FY25 entry cites the City's notice or fee sheet effective that month.
@@ -91,25 +100,32 @@ MONTHS = tuple(_ADJUSTMENTS)
 
 
 def rates_for_month(month: str, plan: str) -> InsideCityRates:
-    """Return published USD/month and USD/kWh. Exact bill dates must also satisfy VERIFIED_THROUGH."""
-    if plan not in ("RES", "SV1"):
-        raise ValueError("Select inside-city Austin Energy Residential or Secondary Voltage 1.")
+    """Return monthly, energy and demand rates for a verified rendered bill month."""
+    if plan not in ("RES", "SV1", "SV2"):
+        raise ValueError("Select inside-city Austin Energy Residential, SV1 or SV2.")
     if not isinstance(month, str) or month not in _ADJUSTMENTS:
         raise ValueError("Select a verified Austin Energy rendered bill month in YYYY-MM format.")
     tariff, adjustment, records = _ADJUSTMENTS[month]
     residential = plan == "RES"
+    customer, energy = {
+        "RES": (tariff.res_customer, tariff.res_energy),
+        "SV1": (tariff.sv1_customer, (tariff.sv1_energy,)),
+        "SV2": (tariff.sv2_customer, (tariff.sv2_energy,)),
+    }[plan]
     record_urls = tuple(
         record if record.startswith("https:") else _CITY_RECORD + record for record in records
     )
     return InsideCityRates(
-        customer=Decimal(tariff.res_customer if residential else tariff.sv1_customer),
-        tier_rates=tuple(map(Decimal, tariff.res_energy if residential else (tariff.sv1_energy,))),
+        customer=Decimal(customer),
+        tier_rates=tuple(map(Decimal, energy)),
         tier_limits=(300, 900, 2000) if residential else (),
         psa=Decimal(tariff.psa),
         psa_adjustment=Decimal(adjustment),
-        regulatory=Decimal(tariff.regulatory),
+        regulatory=Decimal(tariff.regulatory) if plan != "SV2" else Decimal(0),
         service_area=Decimal(tariff.service_area),
         customer_assistance=Decimal(tariff.res_assistance if residential else tariff.sv1_assistance),
         energy_efficiency=Decimal(tariff.energy_efficiency),
         sources=(tariff.url, *record_urls),
+        demand_per_kw=Decimal(tariff.sv2_demand) if plan == "SV2" else Decimal(0),
+        regulatory_per_kw=Decimal(tariff.sv2_regulatory_per_kw) if plan == "SV2" else Decimal(0),
     )

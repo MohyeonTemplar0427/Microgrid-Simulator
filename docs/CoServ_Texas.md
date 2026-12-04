@@ -1,5 +1,7 @@
 # CoServ Electric, North Texas
 
+The 18 kW Commercial example and the historical Industrial evidence gap are recorded in the eight-utility validation report. [ERCOT commercial coverage](ERCOT_Commercial_Demand.md)
+
 The regional browser and queued worker support two grid-only schedules from Denton County Electric Cooperative, doing business as CoServ Electric. The Standard Residential schedule (§202.1) covers an assigned domestic meter. The Commercial schedule (§202.4) covers the modeled ordinary business account with one meter, one delivery point and maximum demand below 35 kW. Both require separately documented CoServ service and eligibility for the securitization charge. ERCOT identifies the grid operator. The member pays CoServ's bundled retail rates. [CoServ tariff and schedules](https://www.coserv.com/about/tariffs-and-filings/)
 
 ## Bill calculation and coverage

@@ -440,7 +440,10 @@ def prepare(r):
                 raise ValueError("Provide successive Austin Energy bill-rendered dates.")
             if utility == "cps_energy":
                 raise ValueError("Supply successive ordinary CPS Energy statement dates for the monthly bills.")
-            raise ValueError("Each service cycle needs its own successive ordinary NEC bill date.")
+            raise ValueError("Each service cycle needs its own successive ordinary retail bill date.")
+    business = getattr(module, "BUSINESS", None)
+    business_demand = business is not None and business.supports(a["tariff"])
+    business_state = None
     if utility in ("duke_energy_kentucky", "delaware_electric_cooperative", "potomac_edison_west_virginia","mon_power_west_virginia","aes_ohio","oncor_texas","cps_energy"):
         _,first_block,first_cycle=cycles[0]
         module.validate_state(cycle_account(a,first_cycle),grid.index[first_block],state=None,equipment=equipment)
@@ -462,9 +465,11 @@ def prepare(r):
             raise ValueError("Texas cycle overrides cannot change the documented meter, tax profile or signed retail agreement.")
         cycle_facts = cycle_account(a, cycle)
         module.validate_account(cycle_facts, grid.index[block], equipment=equipment)
+        if business_demand:
+            _, _, business_state = business.meter_demand(cycle_facts, grid.index[block], load[block], business_state)
         if utility == "coserv_texas":
             module.validate_native_load(cycle_facts, load[block])
-        if utility == "pedernales_electric_texas" and a["tariff"] == "SP1":
+        if utility == "pedernales_electric_texas" and a["tariff"] in ("SP1", "SP3"):
             _, pec_demand_state = module.review_demand(cycle_facts, grid.index[block], load[block], pec_demand_state)
         if utility in ("ugi_electric_pennsylvania", "kingsport_power_tennessee", "naperville_illinois", "oncor_texas", "centerpoint_houston_texas", "aep_texas_central", "texas_new_mexico_power"):
             module.validate_native_load(cycle_account(a,cycle), load[block])
